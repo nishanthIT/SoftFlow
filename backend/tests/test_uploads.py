@@ -11,6 +11,7 @@ from sqlalchemy.orm import sessionmaker
 from app import main,storage,uploads,retention,sample_io
 from app.config import settings
 from app.models import Base,Upload,UploadChunk,Sample,Job,User,now
+from conftest import sign_in_test_client
 
 
 @pytest.fixture
@@ -44,6 +45,7 @@ def write(session,identifier,offset,data):return uploads.chunk(session,identifie
 def test_api_resumes_retries_and_finalizes_once(environment):
     payload=pe();digest=hashlib.sha256(payload).hexdigest()
     with TestClient(main.app) as client:
+        sign_in_test_client(client)
         row=client.post('/api/uploads',json={'filename':'../../sample.exe','size':len(payload)}).json()
         identifier=row['id'];assert row['filename']=='sample.exe'
         headers={'X-Chunk-SHA256':hashlib.sha256(payload[:256]).hexdigest()}
@@ -168,6 +170,7 @@ def test_real_large_upload_bounded_memory(environment,megabytes):
 def test_software_identity_survives_resumable_upload_and_reanalysis(environment):
     from app import tasks
     with TestClient(main.app) as client:
+        sign_in_test_client(client)
         identity={'name':'7-Zip','version':'16.00','vendor':''}
         started=client.post('/api/uploads',json={'filename':'metadata-free.exe','size':512,'software_identity':identity})
         assert started.status_code==201

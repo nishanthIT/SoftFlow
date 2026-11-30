@@ -135,7 +135,7 @@ def install():
     # Exec arguments accept quotes; WorkingDirectory is a raw path directive.
     quote=lambda value:json.dumps(value.replace('%','%%'))
     target.write_text(f'''[Unit]
-Description=SentinelScan production workspace and recovery supervisor
+Description=Security Scan production workspace and recovery supervisor
 After=network-online.target
 
 [Service]

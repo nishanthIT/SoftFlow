@@ -5,6 +5,8 @@ const config: NextConfig = {
   // The launcher serves standalone/server.js from this frontend. Do not let
   // unrelated package-lock.json files in the checkout or home change its path.
   outputFileTracingRoot: __dirname,
+  // Preserve loopback/LAN hosts in authentication redirects.
+  skipMiddlewareUrlNormalize:true,
   poweredByHeader:false,
   async headers(){return [{source:'/:path*',headers:[
     {key:'X-Content-Type-Options',value:'nosniff'},

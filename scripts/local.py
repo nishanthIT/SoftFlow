@@ -301,7 +301,7 @@ def main():
         message('VULNERABILITY','Intelligence lookups are checked per analysis; incomplete assessments require review; connection diagnostics stay in server logs')
         # Verify the same frontend/API route that a LAN browser uses.
         scheme='http'
-        r=httpx.get(scheme+'://127.0.0.1:'+values['FRONTEND_PORT']+'/api/settings',timeout=60);r.raise_for_status()
+        r=httpx.get(scheme+'://127.0.0.1:'+values['FRONTEND_PORT']+'/health',timeout=60);r.raise_for_status()
         from app.tasks import celery
         deadline=time.monotonic()+30
         while True:
@@ -319,7 +319,7 @@ def main():
                 for address in device.get('addr_info',[]):
                     if address.get('scope')=='global':print('LAN: '+scheme+'://'+address['local']+':'+values['FRONTEND_PORT'])
         message('OK','Frontend proxy and analysis/maintenance queues responded')
-        message('APP','SentinelScan: '+scheme+'://localhost:'+values['FRONTEND_PORT'])
+        message('APP','Security Scan: '+scheme+'://localhost:'+values['FRONTEND_PORT'])
         message('OK','Retention scheduler running: 7 days; daily sweep, hourly temporary cleanup, minute expiration checks')
         message('STARTUP','Logs: .local/logs/ | Stop: npm stop')
         if not development:

@@ -12,7 +12,9 @@ from . import storage, sample_io
 
 def name(value):
     value=Path(value.replace('\\','/')).name[:255]
-    if not value.lower().endswith('.exe'):raise HTTPException(422,'Only .exe files are accepted')
+    try:sample_io.extension(value)
+    except ValueError as error:raise HTTPException(422,str(error))
+    if any(ord(c)<32 for c in value):raise HTTPException(422,'Invalid filename')
     return value
 
 
@@ -23,7 +25,8 @@ def view(row):
 
 def create(session,filename,size,consent,software_identity=None):
     filename=name(filename)
-    if not 64<=size<=settings.max_upload_mb*1024*1024:raise HTTPException(413,f'File must be between 64 bytes and {settings.max_upload_mb} MiB')
+    minimum=1 if sample_io.extension(filename)=='.bat' else 64
+    if not minimum<=size<=settings.max_upload_mb*1024*1024:raise HTTPException(413,f'File must be between {minimum} bytes and {settings.max_upload_mb} MiB')
     with session.begin() as db:
         storage_guard(db)
         if db.scalar(select(func.count()).select_from(Upload).where(Upload.state=='OPEN'))>=settings.upload_max_pending:
@@ -32,7 +35,9 @@ def create(session,filename,size,consent,software_identity=None):
             storage.require_space(size)
             if settings.storage_backend=='filesystem':storage.require_space(size,directory=settings.local_storage_path)
         except OSError:raise HTTPException(507,'Insufficient storage for this upload')
-        row=Upload(filename=filename,size=size,consent=consent,software_identity=software_identity or {});db.add(row);db.flush()
+        from .auth import actor_context
+        actor=actor_context.get()
+        row=Upload(filename=filename,size=size,consent=consent,software_identity=software_identity or {},user_id=actor['id'] if actor else None);db.add(row);db.flush()
         return view(row)
 
 
@@ -70,7 +75,7 @@ def chunk(session,identifier,offset,data,sha256):
 
 def persist(db,path,filename,consent,software_identity=None):
     from .main import new_job
-    sample_io.validate(path);hashes=sample_io.hashes(path)
+    sample_io.validate(path,filename);hashes=sample_io.hashes(path)
     sample=db.scalar(select(Sample).where(Sample.sha256==hashes['sha256']).with_for_update())
     duplicate=bool(sample)
     if not sample:

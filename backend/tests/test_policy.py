@@ -21,7 +21,10 @@ def test_malicious_evidence_traceable():
     assert r['security']=='MALICIOUS'
     assert r['reasons'][0]['source']=='virustotal'
 
-def test_benign_requires_coverage():
+def test_benign_requires_coverage(monkeypatch):
+    # This fixture supplies only VirusTotal reputation; local .env keys must
+    # not silently add a required Hybrid Analysis result to a unit test.
+    monkeypatch.setattr(settings, 'hybrid_analysis_api_key', '')
     from test_detection_threshold import evidence
     results=evidence(0)
     assert policy.verdict(results)['security']=='LEGITIMATE'
@@ -31,6 +34,16 @@ def test_benign_requires_coverage():
 def test_ai_never_increases_malware_score():
     r=policy.verdict({'ai':{'status':'COMPLETED','data':{'status':'DETECTED','providers':['OpenAI']}}})
     assert r['score']==0 and r['security']=='PARTIAL'
+
+@pytest.mark.parametrize('status,confidence', [('DETECTED','HIGH'), ('SUSPECTED','MEDIUM'), ('STATIC_INDICATOR_ONLY','LOW'), ('NOT_OBSERVED','LOW'), ('PARTIAL','LOW')])
+def test_explanation_uses_recorded_ai_evidence_without_inventing_model_results(status, confidence):
+    from app.explainability import explain
+    rows=[{'name':'ai','status':'COMPLETED','data':{'status':status,'confidence':confidence,'indicators':[{'source':'static','evidence':'fixture'}]}}]
+    result=explain(rows)
+    assert result['assessment']['status']==status and result['assessment']['confidence']==confidence
+    assert result['assessment']['indicators']==rows[0]['data']['indicators']
+    assert result['risk_assessment']['classification']=='PARTIAL'
+    assert 'No generative AI model' in result['method']
 
 def test_static_sdk_not_usage():
     r=policy.ai_detect({'strings':['openai.resources']},{},True,False)

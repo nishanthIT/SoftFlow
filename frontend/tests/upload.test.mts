@@ -1,7 +1,32 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createHash} from 'node:crypto';
-import {uploadFile,fingerprint} from '../src/lib/upload.ts';
+import {uploadFile,fingerprint,validateUpload,fileFormat} from '../src/lib/upload.ts';
+
+test('EXE, MSI and BAT validation is case insensitive and short scripts are accepted',()=>{
+  for(const name of ['file.exe','file.MSI','file.BAT'])assert.equal(validateUpload({name,size:512},1024),null);
+  assert.equal(validateUpload({name:'tiny.bat',size:5},1024),null);
+  for(const file of [{name:'empty.bat',size:0},{name:'fake.exe',size:5},{name:'file.exe.txt',size:512},{name:'huge.msi',size:1025}])assert.ok(validateUpload(file,1024));
+  assert.equal(fileFormat('FILE.MSI'),'Windows Installer package');
+  assert.equal(fileFormat('FILE.BAT'),'Windows batch script');
+});
+
+test('identical bytes with a different filename never resume the wrong format',async()=>{
+  const originalFetch=globalThis.fetch;const storage=new Map<string,string>();const names:string[]=[];
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:(key:string)=>storage.get(key)||null,setItem:(key:string,value:string)=>storage.set(key,value),removeItem:(key:string)=>storage.delete(key)}});
+  let controller=new AbortController();
+  globalThis.fetch=(async(url:any,options:any={})=>{
+    assert.equal(url,'/api/uploads');names.push(JSON.parse(options.body).filename);controller.abort();
+    return new Response(JSON.stringify({id:'upload'+names.length,size:512,received:0,state:'OPEN',chunk_bytes:256}));
+  }) as typeof fetch;
+  try{
+    for(const name of ['fixture.exe','fixture.msi','fixture.bat']){
+      controller=new AbortController();
+      await assert.rejects(uploadFile(new File([Buffer.alloc(512)],name),false,controller.signal,()=>{},()=>{}),{name:'AbortError'});
+    }
+    assert.deepEqual(names,['fixture.exe','fixture.msi','fixture.bat']);assert.equal(storage.size,3);
+  }finally{globalThis.fetch=originalFetch;delete (globalThis as any).localStorage}
+});
 
 test('fingerprint reads a file in bounded chunks without Web Crypto',async()=>{
   const data=Buffer.alloc(9*1024*1024,42);const file=new File([data],'test.exe');
@@ -21,7 +46,7 @@ test('paused upload resumes committed offset with checksummed bytes and complete
     if(path==='/api/uploads/upload')return response({id:'upload',size:512,received,state:'OPEN',chunk_bytes:256});
     if(path.endsWith('/complete')){completed++;return response({analysis_id:'analysis',sha256:createHash('sha256').update(data).digest('hex')})}
     const offset=Number(path.split('/').at(-1));assert.equal(offset,received);
-    const bytes=Buffer.from(options.body);assert.equal(options.headers['X-Chunk-SHA256'],createHash('sha256').update(bytes).digest('hex'));
+    const bytes=Buffer.from(options.body);assert.equal(new Headers(options.headers).get('X-Chunk-SHA256'),createHash('sha256').update(bytes).digest('hex'));
     assert.deepEqual(bytes,data.subarray(offset,offset+bytes.length));received+=bytes.length;
     return response({id:'upload',size:512,received,state:'OPEN',chunk_bytes:256});
   }) as typeof fetch;

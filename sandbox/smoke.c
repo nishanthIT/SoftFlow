@@ -14,7 +14,7 @@ int main(void) {
         strcat(path, "sentinelscan-smoke.txt");
         HANDLE file = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
         if (file != INVALID_HANDLE_VALUE) {
-            const char message[] = "SentinelScan harmless sandbox verification\r\n";
+            const char message[] = "Security Scan harmless sandbox verification\r\n";
             DWORD written;
             WriteFile(file, message, sizeof(message) - 1, &written, NULL);
             CloseHandle(file);

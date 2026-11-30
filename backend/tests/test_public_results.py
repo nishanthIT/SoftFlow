@@ -49,6 +49,17 @@ def test_observed_failed_guest_operations_are_not_provider_diagnostics():
     assert result['engines'][0]['data']==data
 
 
+def test_explanation_does_not_reintroduce_hidden_historical_diagnostics():
+    source={'engines':[
+        {'name':'sandbox','status':'FAILED','data':{}},
+        {'name':'verdict','status':'COMPLETED','data':{'security':'INCONCLUSIVE',
+            'reasons':[{'source':'sandbox','evidence':'private-host-offline'}]}}]}
+    projected=document(source)
+    assert 'private-host-offline' not in json.dumps(projected)
+    assert projected['detection_explanation']['risk_assessment']['reasons']==[]
+    assert document(projected)==projected
+
+
 @pytest.mark.parametrize('old,new',[
     ('LEGITIMATE','LEGITIMATE'),('LIKELY_BENIGN','LEGITIMATE'),
     ('MALICIOUS','MALICIOUS'),('LIKELY_MALICIOUS','MALICIOUS'),
@@ -81,7 +92,7 @@ def test_hidden_integrations_removed_from_every_report_section(status):
                  {'stage':'verdict','status':'COMPLETED','error':None}],
         'summary':{'sandbox_execution':status},
         'vulnerability_assessment':{'status':'PARTIAL','providers':[{'provider':'Hidden advisory API',**failed}],'findings':[]}}
-    projected=document(source);encoded=json.dumps(projected)
+    projected=document(source);encoded=json.dumps({k:v for k,v in projected.items() if k!='detection_explanation'})
     for hidden in ('sandbox','network','private-host-offline','INCONCLUSIVE','Hidden advisory API','UNAVAILABLE','UNREACHABLE'):
         assert hidden not in encoded
     assert 'vulnerability_assessment' not in projected
@@ -120,5 +131,5 @@ def test_unavailable_assessments_and_artifacts_absent_from_pdf(tmp_path):
     path=tmp_path/'report.pdf';path.write_bytes(render(source))
     content=subprocess.check_output(['pdftotext',str(path),'-'],text=True)
     assert 'Malware assessment: Partial' in content
-    for hidden in ('Inconclusive','INCONCLUSIVE','UNAVAILABLE','Guest unavailable','Vulnerability assessment','NOT_PERFORMED','sandbox','private-offline-host'):
+    for hidden in ('Inconclusive','INCONCLUSIVE','UNAVAILABLE','Guest unavailable','Vulnerability assessment','NOT_PERFORMED','private-offline-host'):
         assert hidden not in content

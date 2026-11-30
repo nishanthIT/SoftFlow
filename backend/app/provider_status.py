@@ -8,7 +8,7 @@ NAMES={'virustotal':'VirusTotal','hybrid-analysis':'Hybrid Analysis','sandbox':'
 _CACHE={};_LOCK=threading.Lock()
 
 def sanitize(value):
-    secrets=[settings.virustotal_api_key,settings.hybrid_analysis_api_key,settings.cuckoo_api_token,settings.minio_secret_key,settings.nvd_api_key,settings.github_advisories_token]
+    secrets=[settings.super_admin_password,settings.virustotal_api_key,settings.hybrid_analysis_api_key,settings.cuckoo_api_token,settings.minio_secret_key,settings.nvd_api_key,settings.github_advisories_token]
     if isinstance(value,str):
         for secret in secrets:
             if secret and len(secret)>7:value=value.replace(secret,'[REDACTED]')

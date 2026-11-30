@@ -3,12 +3,12 @@ from datetime import datetime, timezone
 from .approval import recommend, LIMITATIONS
 
 OPERATIONS = {
-    'validation': 'Validate executable headers and upload limits',
+    'validation': 'Validate EXE headers, MSI container identity or BAT text and upload limits',
     'hashing': 'Compute SHA-256, SHA-1 and MD5 fingerprints',
-    'static': 'Inspect PE structure, imports, sections and strings',
+    'static': 'Inspect format-specific structure and strings without executing the file',
     'yara': 'Match configured local YARA rules',
     'vulnerabilities': 'Identify software and match published advisory version evidence',
-    'virustotal': 'Look up file reputation; submit only with consent',
+    'virustotal': 'Retrieve antivirus detections and available sandbox behavior by SHA-256; submit only with consent',
     'hybrid-analysis': 'Retrieve external sandbox evidence; submit only with consent',
     'sandbox': 'Submit to isolated sandbox, wait for execution and retrieve reports',
     'behavior': 'Normalize observed processes and behavior evidence',
@@ -37,7 +37,7 @@ def build_report(job, sample, engines, generated_at=None):
     verdict = next((e['data'] for e in ordered if e['name'] == 'verdict'), {})
     from .public_results import document
     return document({
-        'schema_version': '2.0', 'analysis_id': job['id'], 'id': job['id'],
+        'schema_version': '2.0', 'product': 'Security Scan', 'analysis_id': job['id'], 'id': job['id'],
         'status': job['status'], 'final_status': outcome(job['status'], ordered),
         'created_at': job.get('created_at'), 'started_at': job.get('started_at'),
         'completed_at': job.get('completed_at'),

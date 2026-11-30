@@ -9,20 +9,22 @@ base=os.environ.get('VERIFY_BASE_URL') or 'http://127.0.0.1:'+v.get('FRONTEND_PO
 analysis=os.environ.get('VERIFY_ANALYSIS_ID') or (root/'.local/verification/analysis_id' if (root/'.local/verification/analysis_id').exists() else root/'.local/demo/analysis_id').read_text().strip()
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH') or shutil.which('chromium'),headless=True,args=['--no-sandbox'])
-    page=browser.new_page(viewport={'width':1440,'height':1080})
+    if not os.environ.get('VERIFY_STORAGE_STATE'):raise RuntimeError('Set VERIFY_STORAGE_STATE to a private authenticated browser storage-state file')
+    context=browser.new_context(storage_state=os.environ['VERIFY_STORAGE_STATE'],viewport={'width':1440,'height':1080})
+    page=context.new_page()
     errors=[]
     page.on('pageerror',lambda e:errors.append(str(e)))
-    page.goto(base)
+    page.goto(base+'/security-scan')
     page.get_by_role('heading',name='Security overview.').wait_for()
     assert page.get_by_role('button',name='Sign in',exact=True).count()==0
-    assert page.get_by_role('button',name='Sign out',exact=True).count()==0
-    assert not page.context.cookies()
-    assert page.get_by_role('link',name='SSL expiry checker',exact=True).count()==1
+    assert page.get_by_role('button',name='Sign out',exact=True).count()==1
+    assert any(c['name']=='security_session' for c in page.context.cookies())
+    assert page.get_by_role('link',name='SSL Analysis',exact=True).count()==1
     assert page.request.get(base+'/api/ssl-checks').status==200
     assert page.request.get(base+'/ssl-checker').status==200
     if os.environ.get('VERIFY_UPLOAD')=='1':
         page.goto(base+'/upload')
-        page.get_by_label('Choose executable').set_input_files(str(root/'.local/verification/sentinelscan-smoke.exe'))
+        page.get_by_label('Choose file').set_input_files(str(root/'.local/verification/sentinelscan-smoke.exe'))
         if os.environ.get('VERIFY_SOFTWARE_NAME'):
             page.get_by_label('Software name',exact=True).fill(os.environ['VERIFY_SOFTWARE_NAME'])
             page.get_by_label('Software version',exact=True).fill(os.environ['VERIFY_SOFTWARE_VERSION'])
@@ -84,13 +86,13 @@ with sync_playwright() as p:
         assert exported['approval']['recommendation']=='REVIEW_REQUIRED'
         assert exported['decisions'][0]['data']['decision']=='REVIEW_REQUIRED'
         (root/'.local/verification/browser-status.json').write_text(json.dumps({
-            'base_url':base,'analysis_id':analysis,'authentication_required':False,
+            'base_url':base,'analysis_id':analysis,'authentication_required':True,
             'upload_verified':True,'decision_verified':True,'download_verified':True,
             'sandbox_verified':False,'mocked':False},indent=2))
     assert all(step['status'] not in ['RUNNING','QUEUED'] for step in exported['steps'])
     page.goto(base+'/upload')
     page.locator('input[type=file]').set_input_files({'name':'invalid.txt','mimeType':'text/plain','buffer':b'not executable'})
-    page.get_by_role('alert').filter(has_text='Select a Windows .exe executable.').wait_for()
+    page.get_by_role('alert').filter(has_text='Select a Windows .exe, .msi or .bat file.').wait_for()
     assert page.get_by_role('button',name='Start analysis').is_disabled()
     page.set_viewport_size({'width':390,'height':844})
     page.goto(base+'/analysis/'+analysis+'/report')

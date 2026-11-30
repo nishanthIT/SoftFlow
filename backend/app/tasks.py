@@ -115,20 +115,21 @@ def run(job_id):
         data=resources.enter_context(storage.materialize('samples/'+sha))
         actual=sample_io.hashes(data)
         if actual!=hashes:raise ValueError('Stored sample integrity check failed')
-        execute(job_id,'validation',lambda:{'format':'PE executable','validated':True})
+        validation=execute(job_id,'validation',lambda:sample_io.validate(data,filename))
+        if not validation.get('validated'):raise ValueError('Stored sample validation failed')
         execute(job_id,'hashing',lambda:actual)
-        st=execute(job_id,'static',lambda:static.analyze(data))
+        st=execute(job_id,'static',lambda:static.analyze(data,filename))
         yr=execute(job_id,'yara',lambda:static.scan_yara(data))
         execute(job_id,'vulnerabilities',lambda:intelligence.assess(intelligence.identify(st,declared_identity,filename)))
-        execute(job_id,'virustotal',lambda:providers.virustotal(data,sha,consent,lambda d:update(job_id,'virustotal','RUNNING',d)))
-        execute(job_id,'hybrid-analysis',lambda:providers.hybrid(data,sha,consent,lambda d:update(job_id,'hybrid-analysis','RUNNING',d)))
+        execute(job_id,'virustotal',lambda:providers.virustotal(data,sha,consent,lambda d:update(job_id,'virustotal','RUNNING',d),filename=filename))
+        execute(job_id,'hybrid-analysis',lambda:providers.hybrid(data,sha,consent,lambda d:update(job_id,'hybrid-analysis','RUNNING',d),filename=filename))
         prior=snapshot(job_id)['sandbox']['data']
         def sandbox():
             provider=providers.sandbox_provider()
             identity={'endpoint_identity':prior.get('endpoint_identity', endpoint_identity())}
             checkpoint=lambda d:update(job_id,'sandbox','RUNNING',{**d,**identity})
             if settings.sandbox_kind=='cuckoo3':result=provider.run(data,checkpoint,prior,filename=filename,collect_artifacts=lambda client,task,report:artifacts.collect(client,job_id,task,report))
-            else:result=provider.run(data,checkpoint,prior.get('task_id'))
+            else:result=provider.run(data,checkpoint,prior.get('task_id'),filename=filename)
             return {**result,**identity}
         sb=execute(job_id,'sandbox',sandbox)
         be=execute(job_id,'behavior',lambda:policy.behavior(sb))

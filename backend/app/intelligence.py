@@ -36,7 +36,7 @@ def identify(static,declared_identity=None,filename=None):
     if normalized(product) in ('setup','installer','installation','application'):product=None
     vendor=(metadata.get('CompanyName') or '').strip() or None
     declared=(metadata.get('ProductVersion') or static.get('fixed_product_version') or metadata.get('FileVersion') or '').strip()
-    source='PE version resource'
+    source='PE version resource' if static.get('extension', '.exe') == '.exe' else 'Product identity not established from this file format'
     if declared_identity:
         product=declared_identity['name'];declared=declared_identity['version']
         vendor=declared_identity.get('vendor') or None
@@ -48,7 +48,7 @@ def identify(static,declared_identity=None,filename=None):
     version=re.sub(r',\s*','.',declared) if re.fullmatch(r'\d+(?:[.,]\s*\d+){0,3}',declared) else None
     identity={'name':product,'vendor':vendor,'version':version,'declared_version':declared or None,
         'file_version':metadata.get('FileVersion'),'architecture':static.get('architecture'),
-        'file_type':'Windows PE executable','platform':'windows','source':source,
+        'file_type':static.get('format', 'Windows PE executable'),'platform':'windows','source':source,
         'embedded_metadata':{k:metadata.get(k) for k in ('ProductName','ProductVersion','CompanyName','FileVersion')},
         'identity_assurance':'Product/version advisory comparison only; the file identity and exploitability are not authenticated.',
         'cpe_prefixes':[],'packages':[],'aliases':[],'vendor_aliases':[],'mapping':'UNVERIFIED'}
@@ -221,7 +221,7 @@ class Transport:
                         time.sleep(.2)
                 remaining=self.deadline-time.monotonic()
                 if remaining<=0:raise SourceFailure('NVD rate-limit wait exceeded deadline')
-            headers={'User-Agent':'SentinelScan/1.0 vulnerability-intelligence','Accept':'application/json'}
+            headers={'User-Agent':'SecurityScan/1.0 vulnerability-intelligence','Accept':'application/json'}
             if provider=='NVD' and settings.nvd_api_key:headers['apiKey']=settings.nvd_api_key
             if provider=='GitHub':
                 headers.update(Accept='application/vnd.github+json',**{'X-GitHub-Api-Version':'2022-11-28'})

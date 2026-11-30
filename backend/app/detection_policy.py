@@ -13,6 +13,8 @@ def assess(results):
         entry = results.get(name, {})
         return entry.get('data', {}) if entry.get('status') == 'COMPLETED' else {}
     vt = completed('virustotal')
+    if vt.get('behavioral', {}).get('has_review_findings'):
+        conflicts.append('VirusTotal sandbox verdicts or behavioral detections require manual review; they are not antivirus engine counts.')
     stats = vt.get('stats', {})
     if isinstance(stats,dict) and stats and all(nonnegative_int(v) for v in stats.values()) and sum(stats.get(k,0) for k in ('malicious','harmless','undetected','suspicious')) > 0:
         counts.append({'source':'virustotal','count':stats.get('malicious',0), 'basis':'malicious antivirus engines'})
@@ -45,7 +47,8 @@ def assess(results):
     complete = complete and bool(sandbox.get('task_id') and report and behavior.get('processes'))
     complete = complete and isinstance(completed('network').get('events'),list)
     complete = complete and isinstance(completed('dns').get('queries'),list) and isinstance(completed('dns').get('responses'),list)
-    complete = complete and bool(completed('static').get('sections'))
+    static = completed('static')
+    complete = complete and bool(static.get('sections') or static.get('validated') and static.get('extension') in ('.msi', '.bat') and not static.get('strings_truncated'))
     complete = complete and bool(completed('yara').get('rule_files'))
     # Do not add overlapping antivirus votes from different services together.
     count = max((c['count'] for c in counts), default=None)

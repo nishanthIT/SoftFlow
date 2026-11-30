@@ -48,7 +48,7 @@ def seed(session, *, age=168, status='COMPLETED', sample_id=None, completed_age=
         db.add(Engine(analysis_id=identifier, name='sandbox', status='UNAVAILABLE', data={}))
         for model in record_models.values(): db.add(model(analysis_id=identifier, data={'fixture':True}))
         db.add(Audit(action='analysis.created', data={'analysis_id':identifier, 'sample_id':sample.id}, created_at=created))
-        # Even a new audit entry must disappear with its expired analysis.
+        # Audit entries survive sample retention for historical attribution.
         db.add(Audit(action='analysis.decision', data={'analysis_id':identifier}, created_at=AT))
         sample_id=sample.id; sha=sample.sha256
     artifact('samples/'+sha, age)
@@ -72,7 +72,7 @@ def test_full_physical_and_database_cleanup_at_exact_boundary(store):
         assert db.get(Job, expired) is None and db.get(Sample,sample) is None
         for model in (*record_models.values(),Engine):
             assert not db.scalar(select(model.id).where(model.analysis_id==expired))
-        assert not db.scalar(select(Audit.id).where(Audit.data['analysis_id'].as_string()==expired))
+        assert db.scalar(select(Audit.id).where(Audit.data['analysis_id'].as_string()==expired))
         assert all(db.get(Job,id) for id in (recent,active,queued))
     keys=[str(p.relative_to(settings.local_storage_path)) for p in Path(settings.local_storage_path).rglob('*') if p.is_file()]
     assert all(expired not in key and sha not in key for key in keys)
@@ -264,3 +264,12 @@ def test_legacy_certificate_records_still_expire_without_the_removed_feature(sto
     assert retention.cleanup(AT)['failed']==0
     with store() as db:
         assert set(db.scalars(select(SSLCheck.id)))=={'recent','active'}
+
+
+def test_full_sweep_preserves_old_auth_and_permission_audit(store):
+    with store.begin() as db:
+        db.add(Audit(action='auth.login',actor_name='Historical account',data={},created_at=AT-timedelta(days=100)))
+        db.add(Audit(action='roles.updated',actor_name='Historical account',data={'permissions':['machines.view']},created_at=AT-timedelta(days=100)))
+    retention.cleanup(AT)
+    with store() as db:
+        assert db.scalar(select(func.count()).select_from(Audit).where(Audit.actor_name=='Historical account'))==2

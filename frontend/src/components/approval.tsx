@@ -3,6 +3,7 @@ import {useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import {api,Analysis,human,date} from '@/lib/api';
 import {Badge,ErrorBox,JsonEvidence} from './common';
+import {Can} from './auth';
 import {Button} from './ui/button';
 
 export function ApprovalPanel({analysis}:{analysis:Analysis}) {
@@ -20,7 +21,7 @@ export function ApprovalPanel({analysis}:{analysis:Analysis}) {
     <ul>{assessment?.reasons.map((r:string)=><li key={r}>{r}</li>)}</ul>
     <p>No malicious behavior detected does not establish that software has no vulnerabilities.{vulnerability?.status&&<> Vulnerability assessment: {human(vulnerability.status)}.</>}</p>
     <details><summary>Decision criteria, findings and limitations</summary><JsonEvidence data={assessment}/></details>
-    <h3>Record a workspace decision</h3>
+    <Can permission="scan.manage"><h3>Record a workspace decision</h3>
     <form onSubmit={async e=>{
       e.preventDefault();setBusy(true);setError(null);
       try {
@@ -35,8 +36,8 @@ export function ApprovalPanel({analysis}:{analysis:Analysis}) {
       </select></label>
       <label>Decision reason<textarea value={reason} onChange={e=>setReason(e.target.value)} required maxLength={2000}/></label>
       <ErrorBox error={error}/><Button disabled={busy||!reason.trim()||(decision==='APPROVE'&&assessment?.recommendation!=='APPROVE')}>{busy?'Saving…':'Record decision'}</Button>
-    </form>
-    <p>Decisions are attributed to the shared LAN workspace. No individual identity is verified.</p>
+    </form></Can>
+    <p>Decisions are attributed to your authenticated account and retained in the audit log.</p>
     {analysis.decisions?.map(r=><div className="coverage-row" key={r.id}><Badge state={r.data.decision}/><span>{r.data.reason}</span><small>{date(r.created_at)}</small></div>)}
   </section>;
 }

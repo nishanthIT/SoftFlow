@@ -1,4 +1,5 @@
 'use client';
+import {Can} from './auth';
 import {useEffect,useRef,useState} from 'react';
 import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
 import {ArrowDownUp,Download,FileText,Globe,Loader2,Search,UploadCloud,X} from 'lucide-react';
@@ -34,7 +35,7 @@ export function SSLChecker(){
  function changeSort(key:keyof Result){if(sort===key)setAscending(!ascending);else{setSort(key);setAscending(true)}}
  return <>
   <div className="page-heading"><div><div className="eyebrow">DOMAIN CERTIFICATE HEALTH</div><h1>SSL expiry checker<span className="heading-dot">.</span></h1><p>Upload domains, review certificate expiry and download your Excel report.</p></div><Globe size={28}/></div>
-  <section className="panel ssl-upload"><div><h2>Check a domain list</h2><p>One public domain per line in a UTF-8 .txt file. Up to 500 domains, 256 KiB.</p><code>example.org<br/>www.python.org</code><p>Uses real DNS and TLS checks on port 443. No sandbox or login is needed. Wildcards are listed as not tested.</p></div><form onSubmit={e=>{e.preventDefault();if(file&&!upload.isPending)upload.mutate()}}>
+  <Can permission="ssl.create"><Can permission="ssl.execute"><section className="panel ssl-upload"><div><h2>Check a domain list</h2><p>One public domain per line in a UTF-8 .txt file. Up to 500 domains, 256 KiB.</p><code>example.org<br/>www.python.org</code><p>Uses real DNS and TLS checks on port 443. No sandbox is needed. Wildcards are listed as not tested.</p></div><form onSubmit={e=>{e.preventDefault();if(file&&!upload.isPending)upload.mutate()}}>
    <input ref={fileInput} id="domain-list" className="sr-only" aria-label="Choose domain text file" type="file" accept=".txt,text/plain" disabled={upload.isPending} onChange={e=>{chooseFiles(Array.from(e.target.files||[]));e.target.value=''}}/>
    <div className={`ssl-dropzone${dragging?' dragging':''}`} role="group" aria-label="Domain file upload" aria-disabled={upload.isPending}
     onDragEnter={e=>{e.preventDefault();if(!upload.isPending&&e.dataTransfer.types.includes('Files')){dragDepth.current++;setDragging(true)}}}
@@ -49,9 +50,9 @@ export function SSLChecker(){
    <ErrorBox error={fileError||upload.error}/>
    <Button type="submit" disabled={!file||upload.isPending}>{upload.isPending?<Loader2 size={16} className="spin"/>:<Globe size={16}/>}Check certificates</Button>
    <small>Results expire after 7 days. Uploaded text is discarded after parsing.</small>
-  </form></section>
+  </form></section></Can></Can>
   <ErrorBox error={scan.error}/>
-  {data&&<section className="panel evidence-panel ssl-results"><div className="section-heading"><div><h2>{data.filename}</h2><p>Created {date(data.created_at)} · Expires {date(data.expires_at)}</p></div><Badge state={data.status}/>{!active(data.status)&&data.completed>0&&<Button asChild><a href={'/api/ssl-checks/'+id+'/report.xlsx'}><Download size={16}/>Download Excel</a></Button>}</div>
+  {data&&<section className="panel evidence-panel ssl-results"><div className="section-heading"><div><h2>{data.filename}</h2><p>Created {date(data.created_at)} · Expires {date(data.expires_at)}</p></div><Badge state={data.status}/>{!active(data.status)&&data.completed>0&&<Can permission="ssl.export"><Button asChild><a href={'/api/ssl-checks/'+id+'/report.xlsx'}><Download size={16}/>Download Excel</a></Button></Can>}</div>
    {data.error&&<p role="alert">{data.error}</p>}
    {active(data.status)&&<div role="status"><p><Loader2 size={14} className="spin"/> {data.status==='QUEUED'?'Queued':'Checking certificates'} · {data.completed} / {data.total}</p><progress aria-label="Certificate check progress" value={data.completed} max={data.total}/><small>You can leave this page and reopen the saved check below.</small></div>}
    <div className="evidence-metrics">{[['Checked',data.completed+'/'+data.total],['Expired',data.summary.EXPIRED||0],['Expiring soon',data.summary.EXPIRING_SOON||0],['Valid',data.summary.VALID||0]].map(([name,value])=><div key={name}><small>{name}</small><strong>{value}</strong></div>)}</div>

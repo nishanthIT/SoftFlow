@@ -1,11 +1,19 @@
 import {sha256} from '@noble/hashes/sha2.js';
 import {bytesToHex} from '@noble/hashes/utils.js';
+const csrfToken=()=>typeof document==='undefined'?'':decodeURIComponent(document.cookie.split('; ').find(v=>v.startsWith('security_csrf='))?.split('=')[1]||'');
 
 export type UploadProgress={phase:'hashing'|'uploading'|'finalizing';bytes:number;total:number;bytesPerSecond:number;resumed:boolean};
 export type SoftwareIdentity={name:string;version:string;vendor?:string};
 type Upload={id:string;size:number;received:number;state:string;analysis_id?:string;chunk_bytes:number};
 class UploadError extends Error {constructor(message:string,public status:number){super(message);}}
 const CHUNK=8*1024*1024;
+export const fileFormat=(name:string)=>({'exe':'Windows executable','msi':'Windows Installer package','bat':'Windows batch script'}[name.toLowerCase().split('.').pop()||'']||'Windows file');
+export function validateUpload(file:Pick<File,'name'|'size'>,maxBytes:number):string|null {
+  if(!/\.(exe|msi|bat)$/i.test(file.name))return 'Select a Windows .exe, .msi or .bat file.';
+  if(file.size>maxBytes)return 'This file exceeds the configured upload limit.';
+  if(file.size<(/\.bat$/i.test(file.name)?1:64))return 'The file is empty or too small for its format.';
+  return null;
+}
 const wait=(ms:number,signal:AbortSignal)=>new Promise<void>((resolve,reject)=>{
   const abort=()=>{clearTimeout(timer);reject(new DOMException('Upload paused','AbortError'))};
   const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve()},ms);
@@ -17,7 +25,8 @@ async function request<T>(url:string,init:RequestInit,signal:AbortSignal):Promis
   for(let attempt=0;;attempt++){
     signal.throwIfAborted();
     try{
-      const response=await fetch(url,{...init,signal:AbortSignal.any([signal,AbortSignal.timeout(180000)])});
+      const headers=new Headers(init.headers);if(init.method&&init.method!=='GET')headers.set('X-CSRF-Token',csrfToken());
+      const response=await fetch(url,{...init,headers,signal:AbortSignal.any([signal,AbortSignal.timeout(180000)])});
       const data=await response.json().catch(()=>({}));
       if(!response.ok)throw new UploadError(typeof data.detail==='string'?data.detail:`Upload request failed (${response.status})`,response.status);
       return data as T;
@@ -44,8 +53,10 @@ export async function fingerprint(file:File,signal:AbortSignal,progress:(p:Uploa
 }
 
 export async function uploadFile(file:File,consent:boolean,signal:AbortSignal,progress:(p:UploadProgress)=>void,onSession:(id:string)=>void,softwareIdentity?:SoftwareIdentity){
+  const invalid=validateUpload(file,Number.MAX_SAFE_INTEGER);
+  if(invalid)throw new Error(invalid);
   const digest=await fingerprint(file,signal,progress);
-  const key=`sentinel-upload-v1:${digest}:${consent}:${JSON.stringify(softwareIdentity||{})}`;
+  const key=`security-scan-upload-v2:${digest}:${file.name}:${consent}:${JSON.stringify(softwareIdentity||{})}`;
   let upload:Upload|undefined;
   const previous=saved(key);
   if(previous){
@@ -77,7 +88,7 @@ export async function uploadFile(file:File,consent:boolean,signal:AbortSignal,pr
 }
 
 export async function discardUpload(identifier:string){
-  const response=await fetch(`/api/uploads/${identifier}`,{method:'DELETE'});
+  const response=await fetch(`/api/uploads/${identifier}`,{method:'DELETE',headers:{'X-CSRF-Token':csrfToken()}});
   if(!response.ok&&response.status!==404)throw new Error('Unable to discard upload. Retry when the service is available.');
-  try{for(const key of Object.keys(localStorage))if(key.startsWith('sentinel-upload-v1:')&&localStorage.getItem(key)===identifier)localStorage.removeItem(key)}catch{/* Optional resume storage. */}
+  try{for(const key of Object.keys(localStorage))if((key.startsWith('security-scan-upload-v2:')||key.startsWith('sentinel-upload-v1:'))&&localStorage.getItem(key)===identifier)localStorage.removeItem(key)}catch{/* Optional resume storage. */}
 }

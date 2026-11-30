@@ -34,7 +34,8 @@ def recommend(status, engines):
     data = lambda name: results.get(name, {}).get('data', {})
     if not gaps:
         evidence_checks = {
-            'static': bool(data('static').get('architecture') and data('static').get('sections')),
+            'static': bool(data('static').get('architecture') and data('static').get('sections') or
+                           data('static').get('validated') and data('static').get('extension') in ('.msi', '.bat') and not data('static').get('strings_truncated')),
             'yara': bool(data('yara').get('rule_files')) and isinstance(data('yara').get('matches'), list),
             'sandbox': bool(data('sandbox').get('task_id') and data('sandbox').get('report')),
             'behavior': bool(data('behavior').get('processes')),

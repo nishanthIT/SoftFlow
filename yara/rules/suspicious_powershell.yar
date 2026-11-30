@@ -1,6 +1,6 @@
 rule Suspicious_PowerShell_Downloader : review {
     meta:
-        author = "SentinelScan"
+        author = "Security Scan"
         description = "PowerShell download-and-execute strings; heuristic requiring analyst review"
         severity = "medium"
     strings:

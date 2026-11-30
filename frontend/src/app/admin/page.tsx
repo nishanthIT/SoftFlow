@@ -1,2 +1,2 @@
-import {AdminPage} from '@/components/workspace-pages';
-export default function Page(){return <AdminPage/>}
+import {AccountAdmin} from '@/components/account-admin';
+export default function Page(){return <AccountAdmin/>}

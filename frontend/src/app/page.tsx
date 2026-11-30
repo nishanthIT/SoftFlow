@@ -1,2 +1,2 @@
-import {Dashboard} from '@/components/dashboard';
-export default function Page(){return <Dashboard/>}
+import {OperationsDashboard} from '@/components/operations';
+export default function Page(){return <OperationsDashboard/>}

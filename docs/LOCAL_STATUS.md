@@ -1,3 +1,5 @@
+> Historical verification record. Authentication and ownership behavior is superseded by [platform access and operations](platform-operations.md).
+
 # Verification — 22 October 2026
 
 The application is reachable at `http://172.20.10.3:3100` on this host's active Wi-Fi address. Application login, session cookies, credential validation, page guards and API dependencies have been removed. Provider and infrastructure credentials remain private and required where appropriate. Existing samples, analyses and audit data were preserved.

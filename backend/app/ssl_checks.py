@@ -32,7 +32,10 @@ async def upload(file:UploadFile=File(...)):
         storage_guard(db)
         pending=db.scalar(select(func.count()).select_from(SSLCheck).where(SSLCheck.status.in_(['QUEUED','RUNNING'])))
         if pending>=4:raise HTTPException(429,'Four certificate checks are active; wait for one to finish')
-        scan=SSLCheck(filename=filename[:255],domains=domains,results=[]);db.add(scan);db.flush()
+        from .auth import actor_context,audit
+        actor=actor_context.get()
+        scan=SSLCheck(filename=filename[:255],domains=domains,results=[],user_id=actor['id'] if actor else None);db.add(scan);db.flush()
+        audit(db,'ssl.created',{'ssl_check_id':scan.id,'domain_count':len(domains)})
         return serialize(scan,True)
 
 @router.get('')

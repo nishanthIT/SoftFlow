@@ -1,4 +1,4 @@
-"""Initial SentinelScan schema. Frozen migration; do not import runtime models."""
+"""Initial Security Scan schema. Frozen migration; do not import runtime models."""
 from alembic import op
 import sqlalchemy as sa
 revision="0001"

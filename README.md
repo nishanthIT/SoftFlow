@@ -1,10 +1,12 @@
 > Already configured Cuckoo on your server? Follow [Reuse existing Cuckoo](docs/existing-cuckoo.md), then use `./start`. This path preserves your network, VMs, snapshots and Cuckoo configuration. The provisioning instructions below are only for a separate, repository-managed Cuckoo 3 installation.
 
-# SentinelScan — setup and operation
+# Security Scan — setup and operation
 
 For PM2 deployments, use the [PM2 setup and restart procedure](docs/pm2.md). It preserves the separate Cuckoo API process.
 
-Analyze Windows EXE files with static inspection, YARA, reputation providers, and an isolated Cuckoo guest. Review the evidence, record an approval decision, and download the report. The private LAN workspace opens directly without a login. Static analysis and reports work independently of Cuckoo.
+Analyze Windows EXE, MSI and BAT files with static inspection, YARA, reputation providers, and an isolated Cuckoo guest. Review the evidence, record an approval decision, and download the report. Access requires an administrator-created account with module permissions. Static analysis and reports work independently of Cuckoo.
+
+See [behavioral analysis and file format support](docs/behavioral-analysis.md) for provider compatibility, evidence limits, AI explainability and validation.
 
 ## Start the private LAN application
 
@@ -21,7 +23,7 @@ Choose **SSL expiry checker** in the sidebar or open `http://localhost:3100/ssl-
 
 On **New analysis**, the **Software vulnerability lookup** fields let you supply a software name and version, such as `7-Zip` and `16.00`. Leave them empty to read executable version resources automatically. Missing product strings can also yield an explicitly unverified filename candidate. NVD's product dictionary resolves exact product names outside the local catalog; ambiguous publishers remain candidates. The analysis compares published affected-version ranges and displays applicable CVEs, severity, references and provider errors in **Software vulnerability assessment**, the JSON export and the PDF report. A supplied identity describes what to compare; it does not authenticate the uploaded binary. Existing completed analyses have **Check or correct software name and version**, which starts a new analysis while retaining the previous report.
 
-Executable upload, static analysis, YARA, configured reputation services, review history and PDF/JSON reports remain available. Reports explicitly label sandbox, behavior and network evidence as unavailable while the sandbox is disabled. Provider failures do not prevent the remaining analysis steps or report generation. No successful sandbox execution is simulated.
+EXE, MSI and BAT upload, static analysis, YARA, configured reputation services, review history and PDF/JSON reports remain available. Reports explicitly label sandbox, behavior and network evidence as unavailable while the sandbox is disabled. Provider failures do not prevent the remaining analysis steps or report generation. No successful sandbox execution is simulated.
 
 `npm start` uses a cached production frontend build, with separate analysis, SSL and maintenance workers. A supervisor restarts crashed services automatically and limits managed log growth. Repeating startup reuses unchanged processes. Changes to backend code or runtime configuration drain workers before restarting them. Stop with `npm stop`; check services with `npm run status`. Use `npm run dev` only for development.
 
@@ -270,16 +272,16 @@ tail -n 80 .local/logs/cuckoo-api.log
 tail -n 80 .local/logs/cuckoo-core.log
 ```
 
-Back up the database, sample/report storage, guest artifacts and `.env` before migration or infrastructure changes. Do not delete `.local/` to repair startup. Historical audit actors remain; analysis data expires under the seven-day retention policy. New actions use the unauthenticated shared `LAN workspace` actor. The old application username/password/session settings are unused. Provider and database credentials remain required and must stay private.
+Back up the database, sample/report storage, guest artifacts and `.env` before migration or infrastructure changes. Do not delete `.local/` to repair startup. Historical audit actors remain; analysis data expires under the seven-day retention policy. New actions use authenticated accounts. The legacy `LAN workspace` actor cannot log in; historical attribution is retained. Provider and database credentials remain required and must stay private.
 
 ## Workflow and approval
 
-1. Upload a Windows x86/x64 `.exe`. Unsupported extensions, DLLs, architectures, malformed headers, and excessive uploads receive explicit errors. Duplicate bytes retain their sample history and get a new analysis ID with their submitted filename.
+1. Upload a Windows x86/x64 `.exe`, an `.msi` installer, or a `.bat` script. Unsupported extensions, DLLs, architectures, malformed format headers, binary batch scripts, and excessive uploads receive explicit errors. Duplicate bytes retain their sample history and get a new analysis ID with their submitted filename.
 2. PostgreSQL durably records the job; Celery beat dispatches it. Workers recheck sample hashes and persist each stage's timestamps, status, evidence, and errors.
 3. Cuckoo 3 submission uses `/submit/file`, Token authentication, a matching Windows platform/version, and a configured execution deadline. Its analysis ID and task IDs are retained. Completed reports must match the submitted SHA-256 and reported task identities. Unknown POST outcomes are never blindly resubmitted.
 4. The UI receives persisted status through SSE with polling fallback. Unavailable integrations are hidden from analysis pages and exports; a completed job can still have partial evidence. Security verdicts use only **Legitimate**, **Malicious**, or **Partial**.
 5. Malware scoring and approval are separate. An approval recommendation includes criteria, findings, coverage gaps, reasons, and limitations. Record an explicit decision and reason in the analysis page. Approving through the API is also blocked unless the recommendation is **Approve**. Decision history is append-only in the existing review table.
-6. View the HTML report or download JSON/PDF. Both downloadable formats are generated automatically at completion. JSON includes available operations, source evidence, public policy criteria, recommendation, current decision history, and limitations. Unavailable sources and diagnostics are omitted from HTML, JSON and PDF; internal evidence and logs retain diagnostics. Older saved verdicts are displayed using the same three labels. Stored analysis evidence is unchanged by later decisions. An unavailable report store produces an explicit error.
+6. View the HTML report or download JSON/PDF. Both downloadable formats are generated automatically at completion. JSON includes available operations, source evidence, public policy criteria, recommendation, current decision history, and limitations. Optional VirusTotal behavior endpoint statuses are retained beside successful vendor detections. Other unavailable sources and internal diagnostics are omitted from HTML, JSON and PDF; internal evidence and logs retain diagnostics. Older saved verdicts are displayed using the same three labels. Stored analysis evidence is unchanged by later decisions. An unavailable report store produces an explicit error.
 
 | Recommendation | Criteria |
 |---|---|
@@ -308,7 +310,7 @@ Uploads support an exact 2 GiB file (2,147,483,648 bytes) using checksummed, res
 
 ## Providers and sharing
 
-Set backend-only `VIRUSTOTAL_API_KEY` and `HYBRID_ANALYSIS_API_KEY` if needed. Settings performs real connectivity checks; configured credentials alone are not called healthy. Hash lookup may return no existing report. Sending file contents to either external provider requires both `EXTERNAL_UPLOADS_ENABLED=true` and per-job consent. Provider API credentials remain configured in the backend; the workspace itself has no login.
+Set backend-only `VIRUSTOTAL_API_KEY` and `HYBRID_ANALYSIS_API_KEY` if needed. Settings performs real connectivity checks; configured credentials alone are not called healthy. Hash lookup may return no existing report. Sending file contents to either external provider requires both `EXTERNAL_UPLOADS_ENABLED=true` and per-job consent. Provider API credentials remain configured in the backend; the platform uses server-side sessions and dynamic module permissions.
 
 For Cuckoo use `SANDBOX_KIND=cuckoo3`, `CUCKOO_API_URL`, and `CUCKOO_API_TOKEN`. Legacy `cuckoo` and CAPE `cape` routes remain supported separately. Cuckoo 3 API/normalization is checked against the pinned source and [upstream Web API](https://cuckoo-hatch.cert.ee/static/docs/using/web-api-endpoints/). See [sandbox/README.md](sandbox/README.md) for host/guest setup and live verification.
 
@@ -481,3 +483,7 @@ RETENTION_TEST_DATABASE_URL=postgresql+psycopg://USER@localhost/TEST_DATABASE \
 ```
 
 Tests cover real filesystem removal, all related database tables, the exact 168-hour boundary, shared uploads, active jobs, scratch cleanup, partial deletion retries, S3 versions, sandbox deletion contracts, and independent PostgreSQL sessions competing with reanalysis. Sandbox and S3 contract fixtures do not establish deletion on a live remote sandbox or bucket.
+
+## Security Operations & Asset Intelligence
+
+Account administration, module permissions, ownership registries, team requests, notifications and the operations dashboard are described in [platform operations](docs/platform-operations.md). Apply migrations `0009` and `0010`, configure the bootstrap superadmin in `.env`, and select the cookie setting for your deployment. This private HTTP LAN installation uses `SESSION_COOKIE_SECURE=false`; HTTPS deployments should keep it `true`. Existing scan and SSL modules retain their workflows behind permissions.

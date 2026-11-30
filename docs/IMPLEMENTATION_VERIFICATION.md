@@ -1,3 +1,5 @@
+> Historical verification record. Authentication and ownership behavior is superseded by [platform access and operations](platform-operations.md).
+
 # Implementation and verification — 10 November 2026
 
 The current native deployment runs at `http://localhost:3100` with a **production Next.js build**, direct access without login and `SANDBOX_ENABLED=false`. It uses HTTP on the private LAN as requested: website certificate generation, the private CA and the native HTTPS proxy have been removed. The domain SSL expiry checker is restored as requested, independently of website HTTPS. Cuckoo execution is unverified and unavailable evidence remains explicit in reports.

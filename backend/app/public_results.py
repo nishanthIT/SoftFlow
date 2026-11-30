@@ -168,6 +168,10 @@ def document(value):
     if 'verdict' in source:
         source['verdict'] = {**(source['verdict'] or {}), 'security': security_state((source['verdict'] or {}).get('security'))}
     projected = clean(source, hidden_names=hidden_names)
+    # Explain only the same projected evidence exposed elsewhere. In particular,
+    # historical verdict reasons must not reintroduce hidden host diagnostics.
+    from .explainability import explain
+    projected['detection_explanation'] = explain(projected['engines'])
     # Preserve incompleteness independently of the filtered table.
     projected['evidence_complete'] = source.get('evidence_complete', source.get('final_status') == 'COMPLETED')
     return projected

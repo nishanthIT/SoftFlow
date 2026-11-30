@@ -32,7 +32,10 @@ def client(monkeypatch):
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'sample';path.write_bytes(objects[key]);yield path
     monkeypatch.setattr(storage,'materialize',materialize)
-    with TestClient(main.app) as c: yield c
+    from conftest import sign_in_test_client
+    with TestClient(main.app) as c:
+        sign_in_test_client(c)
+        yield c
 
 def pe():
     data=bytearray(512);data[:2]=b'MZ';struct.pack_into('<I',data,60,128);data[128:132]=b'PE\0\0';struct.pack_into('<H',data,150,2)
@@ -157,13 +160,13 @@ def test_repeated_worker_loss_stops_retrying_and_closes_stages(client,monkeypatc
     tasks.run.run(identifier)  # Redelivery of a terminal job is harmless.
 
 
-def test_development_mode_can_run_without_login(client):
+def test_development_mode_requires_login(client):
     assert client.get('/api/samples').status_code==200
     assert client.get('/api/admin').status_code==200
-    assert client.get('/api/settings').json()['authentication_required'] is False
-    assert client.get('/api/auth/session').status_code==404
-    assert client.post('/api/auth/login',json={'username':'admin','password':'unused'}).status_code==404
-    assert not client.cookies
+    assert client.get('/api/settings').json()['authentication_required'] is True
+    assert client.get('/api/auth/session').status_code==200
+    client.cookies.clear()
+    assert client.get('/api/samples').status_code==401
 
 
 def test_lan_same_origin_upload_and_foreign_origin_rejection(client):
@@ -210,13 +213,13 @@ def test_final_report_appends_decision_history_without_changing_evidence(client)
     assert 'vulnerability_assessment' not in result
 
 
-def test_certificate_feature_is_available_without_login(client):
+def test_certificate_feature_is_available_to_authorized_user(client):
     assert client.get('/api/ssl-checks').status_code==200
     result=client.post('/api/ssl-checks',files={'file':('domains.txt',b'example.org')})
     assert result.status_code==201 and result.json()['status']=='QUEUED'
     assert client.get('/api/ssl-checks/'+result.json()['id']).status_code==200
     assert 'app.tasks.ssl_run' in tasks.celery.tasks
-    assert not client.cookies
+    assert client.cookies
 
 
 def test_presentation_mode_does_not_contact_sandbox(monkeypatch):

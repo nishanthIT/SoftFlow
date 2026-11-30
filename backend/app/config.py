@@ -5,6 +5,12 @@ from pydantic import Field
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parents[2] / '.env', extra='ignore')
+    super_admin_username: str = ''
+    super_admin_password: str = Field('', repr=False)
+    session_cookie_secure: bool = True
+    session_hours: int = Field(12, ge=1, le=168)
+    session_idle_minutes: int = Field(60, ge=5, le=1440)
+    login_max_attempts: int = Field(10, ge=3, le=100)
     database_url: str = 'postgresql+psycopg://sentinel:sentinel@postgres/sentinel'
     redis_url: str = 'redis://redis:6379/0'
     minio_endpoint: str = 'http://minio:9000'

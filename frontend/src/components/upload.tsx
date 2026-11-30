@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 
 import { api, size } from '@/lib/api';
-import {discardUpload,uploadFile,UploadProgress} from '@/lib/upload';
+import {discardUpload,uploadFile,UploadProgress,validateUpload} from '@/lib/upload';
 import { Button } from './ui/button';
 import { ErrorBox } from './common';
 
@@ -46,19 +46,8 @@ export function UploadPage() {
     setFile(null);
     if (!f) return;
 
-    if (!f.name.toLowerCase().endsWith('.exe')) {
-      setError(new Error('Select a Windows .exe executable.'));
-      return;
-    }
-
-    if (
-      f.size >
-      (config.data?.max_upload_mb || 2048) * 1048576
-    ) {
-      setError(new Error('This file exceeds the configured upload limit.'));
-      return;
-    }
-    if(f.size<64){setError(new Error('The file is too small to be a Windows executable.'));return;}
+    const invalid=validateUpload(f,(config.data?.max_upload_mb||2048)*1048576);
+    if(invalid){setError(new Error(invalid));return;}
 
     setFile(f);
   }
@@ -89,7 +78,7 @@ export function UploadPage() {
         <div>
           <div className="eyebrow">NEW INVESTIGATION</div>
 
-          <h1>Analyze an executable</h1>
+          <h1>Analyze a file</h1>
 
           <p>
             Upload a sample. Follow the evidence from the first hash to the
@@ -104,17 +93,17 @@ export function UploadPage() {
             <h2>Submit a sample</h2>
 
             <span className="badge gray">
-              Windows executable
+              EXE · MSI · BAT
             </span>
           </div>
 
           <input
             ref={input}
             type="file"
-            accept=".exe"
+            accept=".exe,.msi,.bat"
             disabled={busy}
             className="sr-only"
-            aria-label="Choose executable"
+            aria-label="Choose file"
             onChange={(e) => select(e.target.files?.[0])}
           />
 
@@ -137,14 +126,14 @@ export function UploadPage() {
               <UploadCloud size={34} />
             </span>
 
-            <h2>Drop your executable here</h2>
+            <h2>Drop your file here</h2>
 
             <p>
               or <span>browse files</span> to get started
             </p>
 
             <small>
-              .EXE files only · Up to{' '}
+              .EXE, .MSI and .BAT files · Up to{' '}
               {size((config.data?.max_upload_mb || 2048)*1048576)}
             </small>
           </button>
@@ -173,7 +162,7 @@ export function UploadPage() {
 
           <div className="software-identity-form">
             <h3>Software vulnerability lookup</h3>
-            <p>Product name and version are detected from the executable. Enter them here if they are missing or need correcting.</p>
+            <p>Product name and version are detected from PE metadata when available. For MSI packages or batch scripts, enter the product and version here if known.</p>
             <div><label>Software name<input value={softwareName} onChange={e=>setSoftwareName(e.target.value)} placeholder="e.g. 7-Zip" maxLength={160} disabled={busy||!!session}/></label><label>Software version<input value={softwareVersion} onChange={e=>setSoftwareVersion(e.target.value)} placeholder="e.g. 16.00" maxLength={128} disabled={busy||!!session}/></label></div>
             <small>Published product/version advisories are checked automatically. Name and version may be sent to advisory providers.</small>
           </div>
@@ -186,7 +175,7 @@ export function UploadPage() {
 
               <p>
                 Hash lookups may be sent to configured reputation services.
-                The executable is analyzed by your local infrastructure.
+                The file is inspected without execution on the application host. Runtime analysis uses an isolated sandbox when available.
               </p>
 
               <label className="checkbox-label">

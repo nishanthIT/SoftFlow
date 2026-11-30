@@ -35,10 +35,11 @@ def checked(response):
     response.raise_for_status()
     return response.json()
 
-def virustotal(data, sha256, consent, checkpoint=lambda d: None):
+def virustotal(data, sha256, consent, checkpoint=lambda d: None, filename='sample.exe'):
     raw = {}
     def save(phase):checkpoint({'phase':phase,'raw_responses':raw})
     if not cfg.virustotal_api_key: raise Unavailable('API credentials are not configured')
+    if not re.fullmatch(r'[a-fA-F0-9]{64}', sha256): raise ValueError('Invalid SHA-256')
     with httpx.Client(base_url='https://www.virustotal.com/api/v3',headers={'x-apikey':cfg.virustotal_api_key},timeout=cfg.request_timeout) as c:
         response = c.get('/files/'+sha256)
         if response.status_code == 404:
@@ -46,7 +47,7 @@ def virustotal(data, sha256, consent, checkpoint=lambda d: None):
             target = '/files'
             if sample_io.length(data)>32*1024*1024: target = checked(c.get('/files/upload_url'))['data']
             if sample_io.length(data)>cfg.external_provider_max_upload_mb*1024*1024:raise Unavailable('File exceeds the configured external-provider upload limit; hash lookup was performed')
-            raw['submission']=checked(sample_io.post(c,target,data))
+            raw['submission']=checked(sample_io.post(c,target,data,filename=sample_io.provider_filename(filename)))
             task = raw['submission']['data']['id']
             save('Submitted to VirusTotal; awaiting analysis')
             def state():
@@ -55,9 +56,19 @@ def virustotal(data, sha256, consent, checkpoint=lambda d: None):
             response = c.get('/files/'+sha256)
         raw['file_report']=checked(response);save('VirusTotal report retrieved')
         attrs = raw['file_report']['data']['attributes']
+        if attrs.get('sha256') and attrs['sha256'].lower() != sha256.lower():
+            raise ProviderFailure('VirusTotal report hash does not match the submitted sample')
+        from . import vt_behavior
+        try:
+            behavioral = vt_behavior.fetch(c, sha256, raw, attrs)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            # Optional malformed telemetry must not discard valid vendor detections.
+            behavioral = {'status': 'INVALID_RESPONSE', 'access': [], 'categories': {},
+                          'message': 'VirusTotal behavior data could not be decoded; vendor results are preserved.'}
+        save('VirusTotal antivirus and available behavioral reports retrieved')
         stats = attrs.get('last_analysis_stats',{})
         return {'source':'virustotal','sha256':sha256,'stats':stats,'total':sum(stats.values()),'reputation':attrs.get('reputation'),
-                'threat_labels':attrs.get('popular_threat_classification',{}),'engines':attrs.get('last_analysis_results',{}),'analysis_date':attrs.get('last_analysis_date'),'raw':raw['file_report'],'raw_responses':raw}
+                'threat_labels':attrs.get('popular_threat_classification',{}),'engines':attrs.get('last_analysis_results',{}),'analysis_date':attrs.get('last_analysis_date'),'behavioral':behavioral,'raw':raw['file_report'],'raw_responses':raw}
 
 def hybrid_search(c, sha256):
     response = c.get('/search/hash', params={'hash': sha256})
@@ -73,7 +84,7 @@ def hybrid_search(c, sha256):
         raise ProviderFailure('Hybrid Analysis returned an unsupported search response')
     return hits
 
-def hybrid(data, sha256, consent, checkpoint=lambda d: None):
+def hybrid(data, sha256, consent, checkpoint=lambda d: None, filename='sample.exe'):
     raw = {}
     def save(phase):checkpoint({'phase':phase,'raw_responses':raw})
     if not cfg.hybrid_analysis_api_key: raise Unavailable('API credentials are not configured')
@@ -104,7 +115,7 @@ def hybrid(data, sha256, consent, checkpoint=lambda d: None):
             if not (consent and cfg.external_uploads_enabled):
                 raise Unavailable('No existing Hybrid Analysis report for this hash. File submission requires administrator enablement and consent on a new analysis.')
             if sample_io.length(data)>cfg.external_provider_max_upload_mb*1024*1024:raise Unavailable('File exceeds the configured external-provider upload limit; hash lookup was performed')
-            submitted = checked(sample_io.post(c,'/submit/file',data,data={'environment_id':str(cfg.hybrid_environment_id)}))
+            submitted = checked(sample_io.post(c,'/submit/file',data,filename=sample_io.provider_filename(filename),data={'environment_id':str(cfg.hybrid_environment_id)}))
             raw['submission']=submitted;save('Submitted to Hybrid Analysis; awaiting execution')
             task = submitted.get('job_id') or submitted.get('id')
             if not task: raise ProviderFailure('Hybrid Analysis submission returned no task identifier')
@@ -146,9 +157,13 @@ class CuckooCapeProvider(SandboxProvider):
         if not cfg.cuckoo_api_url: raise Unavailable('No isolated Cuckoo server is connected. Configure CUCKOO_API_URL and CUCKOO_API_TOKEN after preparing a Windows analysis VM.')
         if not cfg.sandbox_isolation_confirmed: raise Unavailable('Administrator must attest sandbox isolation and snapshot restoration')
         self.cape = cfg.sandbox_kind == 'cape'
+        self.filename = 'sample.exe'
         self.client = httpx.Client(base_url=cfg.cuckoo_api_url.rstrip('/')+'/',headers=sandbox_headers(cfg.sandbox_kind,cfg.cuckoo_api_token),timeout=cfg.request_timeout)
     def submit(self, data):
-        r = checked(sample_io.post(self.client,'tasks/create/file/' if self.cape else 'tasks/create/file',data,data={'timeout':str(cfg.sandbox_analysis_timeout),'enforce_timeout':'1','platform':cfg.sandbox_platform}))
+        suffix = sample_io.extension(self.filename)
+        options = {'timeout':str(cfg.sandbox_analysis_timeout),'enforce_timeout':'1','platform':cfg.sandbox_platform}
+        if suffix in ('.msi', '.bat'): options['package'] = suffix[1:]
+        r = checked(sample_io.post(self.client,'tasks/create/file/' if self.cape else 'tasks/create/file',data,filename=self.filename,data=options))
         if r.get('error'): raise RuntimeError('Sandbox rejected submission')
         return r['data']['task_ids'][0] if self.cape else r['task_id']
     def get_status(self, task_id):
@@ -158,8 +173,9 @@ class CuckooCapeProvider(SandboxProvider):
         r = checked(self.client.get(f'tasks/get/report/{task_id}/' if self.cape else f'tasks/report/{task_id}'))
         if r.get('error'): raise RuntimeError('Sandbox report unavailable')
         return r.get('data',r)
-    def run(self, data, checkpoint, previous=None):
+    def run(self, data, checkpoint, previous=None, filename='sample.exe'):
         try:
+            self.filename = sample_io.provider_filename(filename)
             if not previous: checkpoint({'provider':cfg.sandbox_kind,'phase':'submission_pending'})
             task = previous or self.submit(data)
             checkpoint({'task_id':task,'provider':cfg.sandbox_kind,'phase':'submitted'})
@@ -210,9 +226,15 @@ class Cuckoo3Provider(SandboxProvider):
         platforms=self.read('submit/platforms')
         if not windows_available(platforms):raise Unavailable('Cuckoo has no matching Windows '+cfg.sandbox_os_version+' analysis VM')
         self.save(phase='submission_pending')
-        r=sample_io.post(self.client,'submit/file',data,filename=self.filename,data={'settings':json.dumps({
+        options = {
             'timeout':cfg.sandbox_analysis_timeout,'enforce_timeout':True,
-            'platforms':[{'platform':cfg.sandbox_platform,'os_version':cfg.sandbox_os_version}]})})
+            'platforms':[{'platform':cfg.sandbox_platform,'os_version':cfg.sandbox_os_version}]}
+        # Fixed launch instructions are serialized to the isolated Windows
+        # guest API. They are never invoked by this application process.
+        command = {'.msi': ['msiexec.exe', '/i', '%PAYLOAD%', '/qn', '/norestart'],
+                   '.bat': ['cmd.exe', '/c', '%PAYLOAD%']}.get(sample_io.extension(self.filename))
+        if command: options.update(command=command, orig_filename=True)
+        r=sample_io.post(self.client,'submit/file',data,filename=self.filename,data={'settings':json.dumps(options)})
         # A 503 can contain a *persisted* analysis. Keep its id before reporting
         # scheduler failure; blindly retrying this POST creates duplicate jobs.
         if r.status_code == 503:

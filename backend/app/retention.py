@@ -65,11 +65,10 @@ def delete_job(db, job_id, at):
     # available for idempotent retry instead of losing the inventory of files.
     for model in (*record_models.values(), Engine):
         db.execute(delete(model).where(model.analysis_id==job.id))
-    db.execute(delete(Audit).where(Audit.data['analysis_id'].as_string()==job.id))
+    # Audit attribution survives the shorter sample/report retention period.
     db.delete(job)
     db.flush()
     if last_reference:
-        db.execute(delete(Audit).where(Audit.data['sample_id'].as_string()==sample.id))
         db.delete(sample)
     return True
 
@@ -115,7 +114,6 @@ def sweep_orphans(db, at, *, full, local_cache=False):
     for sample in db.scalars(select(Sample).where(Sample.created_at<=at-TEMPORARY,
             ~select(Job.id).where(Job.sample_id==Sample.id).exists())):
         storage.delete('samples/'+sample.sha256)
-        db.execute(delete(Audit).where(Audit.data['sample_id'].as_string()==sample.id))
         db.delete(sample)
     def protected_upload(key):
         kind, identifier=owner(key)
@@ -123,9 +121,7 @@ def sweep_orphans(db, at, *, full, local_cache=False):
     storage.abort_abandoned_uploads(at-TEMPORARY, protected_upload)
     if full:
         db.execute(delete(IntelligenceCache).where(IntelligenceCache.expires_at<=at))
-        db.execute(delete(Audit).where(Audit.created_at<=at-RETENTION,
-            or_(Audit.data['analysis_id'].as_string().is_(None),
-                ~Audit.data['analysis_id'].as_string().in_(select(Job.id)))))
+        # Audit events are durable and are never removed by sample retention.
         # The local Cuckoo API does not collect shared binaries. Quiesce its
         # managed writers only when no application analysis can be using them.
         # External installations own this host-level cache maintenance.

@@ -129,7 +129,7 @@ def main():
         script=private/'host_setup.py';shutil.copyfile(__file__,script);script.chmod(0o700);os.chown(script,0,0)
         service=Path('/etc/systemd/system/sentinelscan-cuckoo-host.service')
         service.write_text(f'''[Unit]
-Description=SentinelScan isolated Cuckoo guest bridge
+Description=Security Scan isolated Cuckoo guest bridge
 After=network.target nftables.service
 
 [Service]

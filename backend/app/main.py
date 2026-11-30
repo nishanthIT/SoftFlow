@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI,UploadFile,File,Form,HTTPException,Response,Request
 from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel,Field
 from sqlalchemy import select,text
@@ -21,22 +22,33 @@ from .lifecycle import storage_guard
 from .retention import expiration
 from typing import Literal
 from .software_identity import SoftwareIdentity
+from . import auth
 
 @asynccontextmanager
 async def lifespan(app):
     if settings.mock_analysis: raise RuntimeError('Mock analysis is not supported in production')
     with Session.begin() as db:
-        # Preserve historical users; new records belong to the shared LAN workspace.
+        # Preserve the legacy actor for existing jobs; it cannot log in.
         if not db.scalar(select(User).where(User.username=='LAN workspace')):
             db.add(User(username='LAN workspace',role='workspace'))
+        auth.seed(db)
     yield
-app=FastAPI(title='SentinelScan API',version='1.1.0',lifespan=lifespan,docs_url='/api/docs',openapi_url='/api/openapi.json')
+app=FastAPI(title='Security Scan API',version='1.1.0',lifespan=lifespan,docs_url='/api/docs',openapi_url='/api/openapi.json')
 from .ssl_checks import router as ssl_router
 app.include_router(ssl_router)
+app.include_router(auth.router)
+from .ownership import router as ownership_router
+app.include_router(ownership_router)
+from .team_requests import router as requests_router
+app.include_router(requests_router)
+from .operations import router as operations_router
+app.include_router(operations_router)
 
 @app.middleware('http')
 async def security(request,call_next):
     length=request.headers.get('content-length','')
+    if request.headers.get('content-type','').startswith('application/json') and length.isdigit() and int(length)>(16384 if request.url.path.startswith('/api/auth/') else 4*1024*1024):
+        return JSONResponse({'detail':'Request body exceeds the limit'},status_code=413)
     if request.url.path=='/api/ssl-checks' and length.isdigit() and int(length)>300*1024:
         return Response('Domain list exceeds 256 KiB',status_code=413)
     if request.url.path=='/api/samples' and length.isdigit() and int(length)>(settings.max_upload_mb+1)*1024*1024:
@@ -53,7 +65,20 @@ async def security(request,call_next):
                 allowed.append(proto+'://'+host)
         if request.headers.get('sec-fetch-site')=='cross-site' or (origin and origin.rstrip('/') not in allowed):
             return Response('Origin rejected',status_code=403)
-    response=await call_next(request)
+    context=None
+    try:
+        if request.url.path!='/health' and request.url.path!='/api/auth/login':
+            request.state.actor=await asyncio.to_thread(auth.authorize,request)
+            context=auth.actor_context.set(request.state.actor)
+        response=await call_next(request)
+    except HTTPException as error:
+        response=JSONResponse({'detail':error.detail},status_code=error.status_code,headers=error.headers)
+    finally:
+        if context is not None:auth.actor_context.reset(context)
+    if response.status_code==403:
+        def record_denial():
+            with Session.begin() as db:auth.audit(db,'access.denied',{'path':request.url.path[:300],'method':request.method},actor=getattr(request.state,'actor',None))
+        await asyncio.to_thread(record_denial)
     response.headers['X-Content-Type-Options']='nosniff'
     response.headers['Cache-Control']='no-store'
     response.headers['X-Frame-Options']='DENY'
@@ -64,10 +89,11 @@ def serialize(row):
     if isinstance(row, Job): data.update(expiration(row))
     return data
 def new_job(db,sample_id,consent,filename=None,software_identity=None):
-    actor=db.scalar(select(User.id).where(User.username=='LAN workspace'))
+    principal=auth.actor_context.get()
+    actor=principal['id'] if principal else db.scalar(select(User.id).where(User.username=='LAN workspace'))
     job=Job(sample_id=sample_id,user_id=actor,consent=consent,submitted_filename=filename,software_identity=software_identity or {}); db.add(job); db.flush()
     for name in ENGINES: db.add(Engine(analysis_id=job.id,name=name))
-    db.add(Audit(user_id=job.user_id,action='analysis.created',data={'analysis_id':job.id,'sample_id':sample_id,'external_consent':consent}))
+    auth.audit(db,'analysis.created',{'analysis_id':job.id,'sample_id':sample_id,'external_consent':consent},actor=principal or {'id':actor,'username':'LAN workspace'})
     return job.id
 @app.post('/api/samples',status_code=201)
 async def upload(file:UploadFile=File(...),external_consent:bool=Form(False),
@@ -99,7 +125,7 @@ async def upload(file:UploadFile=File(...),external_consent:bool=Form(False),
 
 class UploadStart(BaseModel):
     filename:str=Field(max_length=1024)
-    size:int=Field(ge=64,le=2147483648)
+    size:int=Field(ge=1,le=2147483648)
     external_consent:bool=False
     software_identity:SoftwareIdentity|None=None
 
@@ -183,7 +209,7 @@ def report(id:str,response:Response):
         exported.setdefault('approval',result['approval'])
         exported['decisions']=result['decisions']
     else: exported=build_report(result,result['sample'],result['engines'])
-    response.headers['Content-Disposition']='attachment; filename="sentinelscan-'+result['id']+'.json"'
+    response.headers['Content-Disposition']='attachment; filename="security-scan-'+result['id']+'.json"'
     return sanitize(public_document(exported))
 
 @app.get('/api/analysis/{id}/report.pdf')
@@ -193,7 +219,7 @@ def pdf_report(id:str):
     # PDF is also persisted at completion and removed by retention.
     exported=report(id,Response())
     return Response(render(exported),media_type='application/pdf',headers={
-        'Content-Disposition':'attachment; filename="sentinelscan-'+exported['analysis_id']+'.pdf"'})
+        'Content-Disposition':'attachment; filename="security-scan-'+exported['analysis_id']+'.pdf"'})
 
 @app.get('/api/analysis/{id}/artifacts/{task_id}/{filename}')
 def artifact(id:str,task_id:str,filename:str):
@@ -227,10 +253,10 @@ def decide(id:str,body:Decision):
         if body.decision=='APPROVE' and recommendation['recommendation']!='APPROVE':
             raise HTTPException(409,'Approval requires completed analysis meeting the acceptance criteria')
         entry=record_models['analyst_reviews'](analysis_id=id,data={
-            'decision':body.decision,'reason':body.reason.strip(),'actor':'LAN workspace (unauthenticated)',
+            'decision':body.decision,'reason':body.reason.strip(),'actor':auth.actor_context.get()['username'],'user_id':auth.actor_context.get()['id'],
             'assessment':recommendation})
         db.add(entry);db.flush()
-        db.add(Audit(action='analysis.decision',data={'analysis_id':id,'review_id':entry.id,'decision':body.decision}))
+        auth.audit(db,'analysis.decision',{'analysis_id':id,'review_id':entry.id,'decision':body.decision})
         return sanitize(public_clean(serialize(entry)))
 @app.get('/api/analysis/{id}/events')
 async def events(id:str,request:Request):
@@ -239,6 +265,8 @@ async def events(id:str,request:Request):
         previous=None
         for _ in range(1800):
             if await request.is_disconnected(): break
+            try:await asyncio.to_thread(auth.authorize,request)
+            except HTTPException:break
             data=await asyncio.to_thread(analysis_data,id)
             encoded=json.dumps(jsonable_encoder(data))
             if encoded!=previous: yield 'data: '+encoded+'\n\n'; previous=encoded
@@ -254,7 +282,8 @@ def engine_result(id:str,engine_name:str):
     return result
 @app.get('/api/settings')
 def config():
-    return {'presentation_mode':settings.presentation_mode,'authentication_required':False,'sandbox_enabled':settings.sandbox_enabled,'runtime':settings.app_env,'approval_policy':criteria(),'providers':connected_providers(), 'external_uploads_enabled':settings.external_uploads_enabled,'max_upload_mb':settings.max_upload_mb,'secrets':'Managed through server environment; never returned to the browser'}
+    actor=auth.actor_context.get()
+    return {'presentation_mode':settings.presentation_mode,'authentication_required':True,'sandbox_enabled':settings.sandbox_enabled,'runtime':settings.app_env,'approval_policy':criteria(),'providers':connected_providers() if 'settings.view' in actor['permissions'] else [], 'external_uploads_enabled':settings.external_uploads_enabled,'max_upload_mb':settings.max_upload_mb,'secrets':'Managed through server environment; never returned to the browser'}
 @app.get('/api/rules')
 def rules():
     paths=list(Path(settings.yara_path).glob('**/*.yar*'))
@@ -296,4 +325,4 @@ def raw_report(id:str,engine_name:str):
 @app.get('/api/admin')
 def admin():
     with Session() as db:
-        return {'users':[serialize(u) for u in db.scalars(select(User))], 'jobs':[serialize(j) for j in db.scalars(select(Job).order_by(Job.created_at.desc()).limit(100))], 'audit_logs':[serialize(a) for a in db.scalars(select(Audit).order_by(Audit.created_at.desc()).limit(100))]}
+        return {'users':[auth.public_user(db,u,True) for u in db.scalars(select(User))], 'jobs':[serialize(j) for j in db.scalars(select(Job).order_by(Job.created_at.desc()).limit(100))], 'audit_logs':[serialize(a) for a in db.scalars(select(Audit).order_by(Audit.created_at.desc()).limit(100))]}
