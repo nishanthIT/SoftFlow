@@ -1,6 +1,6 @@
 import uuid
-from datetime import datetime, timezone
-from sqlalchemy import String, DateTime, ForeignKey, Integer, BigInteger, Boolean, JSON, UniqueConstraint, CheckConstraint, Index, create_engine
+from datetime import date, datetime, timezone
+from sqlalchemy import String, DateTime, ForeignKey, Integer, BigInteger, Float, Text, Date, Boolean, JSON, UniqueConstraint, CheckConstraint, Index, create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from .config import settings
 
@@ -55,6 +55,9 @@ class Sample(Base):
     filename: Mapped[str] = mapped_column(String(255))
     size: Mapped[int] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # Latest completed upload of this exact object. Reanalysis never resets it.
+    uploaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    binary_expired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 class Job(Base):
     __tablename__ = 'analysis_jobs'
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
@@ -88,6 +91,7 @@ class Upload(Base):
     analysis_id: Mapped[str | None] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 class UploadChunk(Base):
     __tablename__ = 'upload_chunks'
     upload_id: Mapped[str] = mapped_column(ForeignKey('uploads.id'), primary_key=True)
@@ -226,3 +230,121 @@ engine = create_engine(settings.database_url, pool_pre_ping=True)
 Session = sessionmaker(engine, expire_on_commit=False)
 ENGINES = ['validation','hashing','static','yara','vulnerabilities','virustotal','hybrid-analysis','sandbox','behavior','network','dns','ai','correlation','verdict','report']
 TERMINAL = {'COMPLETED','FAILED','TIMEOUT','UNAVAILABLE','SKIPPED'}
+
+
+class GlobalCVE(Base):
+    """Compact projection. Keep evidence and daily scores off the list query's hot path."""
+    __tablename__ = 'global_cves'
+    __table_args__ = (Index('ix_cve_publication', 'rejected', 'published', 'id'),)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    published: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    modified: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rejected: Mapped[bool] = mapped_column(Boolean, default=False)
+    title: Mapped[str] = mapped_column(Text, default='')
+    product: Mapped[str] = mapped_column(Text, default='')
+    search: Mapped[str] = mapped_column(Text, default='')
+    cvss: Mapped[float | None] = mapped_column(Float)
+    version: Mapped[str | None] = mapped_column(String(10))
+    scorer: Mapped[str | None] = mapped_column(Text)
+    cisa: Mapped[bool] = mapped_column(Boolean, default=False)
+    vulncheck: Mapped[bool] = mapped_column(Boolean, default=False)
+    lookup_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class CVERecord(Base):
+    __tablename__ = 'cve_records'
+    source: Mapped[str] = mapped_column(String(24), primary_key=True)
+    cve_id: Mapped[str] = mapped_column(ForeignKey('global_cves.id', ondelete='CASCADE'), primary_key=True, index=True)
+    raw: Mapped[dict] = mapped_column(JSON)
+    captured: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    modified: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    blob: Mapped[str | None] = mapped_column(String(64))
+    generation: Mapped[int] = mapped_column(Integer, default=0)
+    transport: Mapped[str | None] = mapped_column(String(32))
+
+
+class EPSS(Base):
+    # Scores can arrive ahead of the corresponding CVE List record.
+    __tablename__ = 'cve_epss'
+    cve_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    probability: Mapped[float] = mapped_column(Float)
+    percentile: Mapped[float] = mapped_column(Float)
+    score_date: Mapped[date] = mapped_column(Date)
+    raw: Mapped[dict] = mapped_column(JSON)
+
+
+class CVESync(Base):
+    __tablename__ = 'cve_sync'
+    source: Mapped[str] = mapped_column(String(24), primary_key=True)
+    checkpoint: Mapped[dict] = mapped_column(JSON, default=dict)
+    progress: Mapped[str] = mapped_column(Text, default='')
+    last_success: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    next_run: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failures: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class CVEPolicy(Base):
+    __tablename__ = 'cve_policy'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    thresholds: Mapped[dict] = mapped_column(JSON)
+
+
+# The collector only owns GlobalCVE and its sources. Internal work survives every refresh.
+class CVEWork(Base):
+    __tablename__ = 'cve_work'
+    cve_id: Mapped[str] = mapped_column(ForeignKey('global_cves.id'), primary_key=True)
+    owner_id: Mapped[str | None] = mapped_column(ForeignKey('users.id'), index=True)
+    owner_version: Mapped[int] = mapped_column(default=0)
+    version: Mapped[int] = mapped_column(default=0)
+    checks: Mapped[dict] = mapped_column(JSON, default=dict)
+    workflow: Mapped[str] = mapped_column(String(32), default='Advisory not sent')
+    advisory_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    remediated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class CVEChange(Base):
+    __tablename__ = 'cve_changes'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    cve_id: Mapped[str] = mapped_column(ForeignKey('global_cves.id'), index=True)
+    actor_id: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    changes: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class AssignmentBatch(Base):
+    __tablename__ = 'cve_batches'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    actor_id: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    analysts: Mapped[list] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    committed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    changed: Mapped[int] = mapped_column(default=0)
+
+
+class AssignmentItem(Base):
+    """A frozen proposal becomes the assignment history on batch commit."""
+    __tablename__ = 'cve_assignments'
+    batch_id: Mapped[str] = mapped_column(ForeignKey('cve_batches.id', ondelete='CASCADE'), primary_key=True)
+    cve_id: Mapped[str] = mapped_column(ForeignKey('global_cves.id'), primary_key=True, index=True)
+    priority: Mapped[str] = mapped_column(String(8))
+    previous_id: Mapped[str | None] = mapped_column(ForeignKey('users.id'))
+    owner_id: Mapped[str | None] = mapped_column(ForeignKey('users.id'))
+    owner_version: Mapped[int] = mapped_column()
+
+
+class RunbookBlock(Base):
+    __tablename__ = 'runbook_blocks'
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=uid)
+    position: Mapped[int] = mapped_column()
+    content: Mapped[dict] = mapped_column(JSON)
+    version: Mapped[int] = mapped_column(default=1)
+
+
+class RunbookAccess(Base):
+    __tablename__ = 'runbook_access'
+    block_id: Mapped[str] = mapped_column(ForeignKey('runbook_blocks.id'), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey('users.id'), primary_key=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

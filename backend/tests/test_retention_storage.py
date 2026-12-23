@@ -60,3 +60,19 @@ def test_orphan_age_uses_newest_version_across_pages(bucket):
         {'Versions':[{'Key':'samples/hash','VersionId':'new','LastModified':recent}]},
         {'Versions':[{'Key':'samples/hash','VersionId':'old','LastModified':STAMP}]}])
     assert list(storage.objects('samples/'))==[('samples/hash',recent)]
+
+
+def test_package_inventory_counts_only_verified_versions(bucket):
+    import hashlib
+    from io import BytesIO
+    payload = b'package'
+    key = 'samples/'+hashlib.sha256(payload).hexdigest()
+    bucket.get_paginator = lambda operation: Paginator([{
+        'Versions': [{'Key': key, 'VersionId': '1', 'Size': 7}, {'Key': key+'x', 'VersionId': '3', 'Size': 5}],
+        'DeleteMarkers': [{'Key': key, 'VersionId': '4'}]
+    }, {'Versions': [{'Key': key, 'VersionId': '2', 'Size': 7}]}])
+    bucket.get_object = lambda **kwargs: {'Body': BytesIO(payload)}
+    assert storage.package_bytes(key, len(payload)) == 14
+    bucket.get_object = lambda **kwargs: {'Body': BytesIO(b'swapped')}
+    with pytest.raises(ValueError):
+        storage.package_bytes(key, len(payload))

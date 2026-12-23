@@ -19,8 +19,17 @@ def route_permissions(path, method):
     """None = unregistered/deny; [] = authenticated self-service only."""
     if path in ('/api/auth/session','/api/auth/password','/api/auth/logout','/api/auth/sessions'):
         return []
+    if path == '/api/runbook' and method in ('GET', 'POST'): return []  # Edits also require is_superadmin.
+    if method == 'PUT' and re.fullmatch(r'/api/runbook/[^/]+(?:/access)?', path): return []
     if path == '/api/modules': return []
     if re.fullmatch(r'/api/notifications(?:/[^/]+/read)?',path): return []
+    if ((method == 'GET' and re.fullmatch(r'/api/cves/assignments/(analysts|[^/]+/items)', path))
+            or (method == 'POST' and re.fullmatch(r'/api/cves/assignments/(count|preview|[^/]+/confirm)', path))):
+        return ['scan.view', 'scan.manage']
+    if method == 'PATCH' and re.fullmatch(r'/api/cves/CVE-[0-9]{4}-[0-9]{4,55}/work', path):
+        return ['scan.view']  # Owner and action permissions checked under row lock.
+    if path == '/api/cves/policy' and method == 'PUT': return ['scan.view','settings.manage']
+    if method == 'GET' and re.fullmatch(r'/api/cves(?:/sources|/CVE-[0-9]{4}-[0-9]{4,55})?',path): return ['scan.view']
     if path == '/api/dashboard': return ['dashboard.view']
     if path == '/api/audit': return ['audit.view']
     if path == '/api/audit/export': return ['audit.view','audit.export']

@@ -57,6 +57,7 @@ def frontend_release(values):
         marker.unlink(missing_ok=True)
         env={**os.environ,'NODE_ENV':'production','NEXT_TELEMETRY_DISABLED':'1',
              'API_INTERNAL_URL':values['API_INTERNAL_URL'],'NEXT_DIST_DIR':relative}
+        for key in ('NVD_API_KEY','VULNCHECK_API_TOKEN'):env.pop(key,None)
         with build_types(frontend,relative):
             subprocess.run(['npm','run','build'],cwd=frontend,env=env,check=True)
         if not server.is_file():

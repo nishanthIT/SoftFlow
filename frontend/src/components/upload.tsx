@@ -277,7 +277,7 @@ export function UploadPage() {
 
             <p>
               Unavailable engines are clearly identified. An incomplete
-              analysis is never treated as clean. Files and reports are retained for 7 days. Uploads resume after temporary connection failures.
+              analysis is never treated as clean. Packages expire after 72 hours. Reports are retained for 7 days. Uploads resume after temporary connection failures.
             </p>
           </div>
         </aside>

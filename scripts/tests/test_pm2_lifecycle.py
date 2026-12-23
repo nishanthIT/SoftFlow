@@ -38,7 +38,7 @@ if __name__=='__main__':
         if not state or not all(alive(item) for item in state.values()):
             child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(120)'],start_new_session=True)
             (ROOT/'managed.pid').write_text(str(child.pid))
-            state={name:{'pid':child.pid} for name in ('postgres','redis','api','worker','ssl-worker','maintenance','scheduler','frontend')}
+            state={name:{'pid':child.pid} for name in ('postgres','redis','api','worker','ssl-worker','cve-worker','maintenance','scheduler','frontend')}
             statefile.write_text(json.dumps(state))
         (run/'stopped').unlink(missing_ok=True)
     elif sys.argv[1]=='stop':

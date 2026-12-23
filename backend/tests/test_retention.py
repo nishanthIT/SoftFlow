@@ -1,5 +1,6 @@
 """Real file deletion and relational cleanup; all data belongs to temporary fixtures."""
 import os
+import hashlib
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -27,8 +28,8 @@ def store(tmp_path, monkeypatch):
     engine.dispose()
 
 
-def artifact(key, age=8*24):
-    storage.put(key, b'fixture')
+def artifact(key, age=8*24, payload=b'fixture'):
+    storage.put(key, payload)
     modified=(AT-timedelta(hours=age)).timestamp()
     os.utime(storage.local_path(key), (modified,modified))
     return storage.local_path(key)
@@ -37,10 +38,13 @@ def artifact(key, age=8*24):
 def seed(session, *, age=168, status='COMPLETED', sample_id=None, completed_age=None):
     identifier=str(uuid.uuid4())
     created=AT-timedelta(hours=age)
+    object_id=sample_id or str(uuid.uuid4())
+    payload=object_id.encode()[:7]
     with session.begin() as db:
         sample=db.get(Sample, sample_id) if sample_id else Sample(
-            sha256=uuid.uuid4().hex*2, sha1='1'*40, md5='1'*32,
+            id=object_id, sha256=hashlib.sha256(payload).hexdigest(), sha1='1'*40, md5='1'*32,
             filename='fixture.exe', size=7, created_at=created)
+        sample.uploaded_at=created
         if not sample_id: db.add(sample); db.flush()
         job=Job(id=identifier, sample_id=sample.id, user_id='actor', status=status,
                 created_at=created, completed_at=AT-timedelta(hours=completed_age if completed_age is not None else max(0,age-1)))
@@ -51,7 +55,7 @@ def seed(session, *, age=168, status='COMPLETED', sample_id=None, completed_age=
         # Audit entries survive sample retention for historical attribution.
         db.add(Audit(action='analysis.decision', data={'analysis_id':identifier}, created_at=AT))
         sample_id=sample.id; sha=sample.sha256
-    artifact('samples/'+sha, age)
+    artifact('samples/'+sha, age, payload)
     for key in (f'reports/{identifier}.json', f'reports/{identifier}.pdf', f'reports/{identifier}.html',
                 f'reports/{identifier}/extra.json', f'artifacts/{identifier}/nested/memory.dmp',
                 f'logs/{identifier}/sandbox.log', f'screenshots/{identifier}/screen.png',
@@ -85,7 +89,7 @@ def test_shared_upload_survives_until_last_reference_expires(store):
     old,sample,sha=seed(store, age=200)
     new,_,_=seed(store,age=1,sample_id=sample)
     assert retention.cleanup(AT)['deleted']==1
-    assert storage.get('samples/'+sha)==b'fixture'
+    assert storage.get('samples/'+sha)==sample.encode()[:7]
     with store() as db: assert db.get(Sample,sample) and db.get(Job,new)
     assert retention.cleanup(AT+timedelta(days=7))['deleted']==1
     assert not storage.local_path('samples/'+sha).exists()
@@ -126,7 +130,7 @@ def test_temporary_orphan_cleanup_and_active_protection(store):
     old_atomic=artifact('samples/.tmp-abandoned',age=2)
     fresh_atomic=artifact('samples/.tmp-writing',age=.5)
     assert retention.cleanup(AT)['failed']==0
-    assert not orphan.exists() and not old_report.exists() and not old_atomic.exists()
+    assert orphan.exists() and not old_report.exists() and not old_atomic.exists()
     assert recent.exists() and unknown.exists() and fresh_atomic.exists()
     assert not storage.local_path(f'tmp/{failed}/partial').exists()
     assert storage.local_path(f'reports/{failed}.json').exists()
@@ -134,13 +138,14 @@ def test_temporary_orphan_cleanup_and_active_protection(store):
     with store() as db: assert db.get(Job,failed) and db.get(Job,active)
 
 
-def test_database_only_abandoned_sample_and_hourly_sweep(store):
+def test_unverified_legacy_sample_preserved_and_hourly_sweep(store):
     with store.begin() as db:
         db.add(Sample(id='abandoned',sha256='a'*64,sha1='b'*40,md5='c'*32,
             filename='broken.exe',size=8,created_at=AT-timedelta(hours=2)))
     artifact('samples/'+'a'*64,age=2)
     assert retention.cleanup(AT)['failed']==0
-    with store() as db: assert db.get(Sample,'abandoned') is None
+    with store() as db: assert db.get(Sample,'abandoned') is not None
+    assert storage.get('samples/'+'a'*64)==b'fixture'
     orphan=artifact('tmp/'+str(uuid.uuid4())+'/part',age=2)
     retention.cleanup(AT+timedelta(minutes=59)); assert orphan.exists()
     retention.cleanup(AT+timedelta(hours=1)); assert not orphan.exists()

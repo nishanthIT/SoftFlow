@@ -15,7 +15,7 @@ cd ~/Luna
 npm start
 ```
 
-Open **http://localhost:3100**. No username or password is required. The website uses plain HTTP on your private LAN; no website certificates or HTTPS proxy are installed.
+Open **http://localhost:3100** and sign in with a workspace account. The website uses plain HTTP on your private LAN unless you configure an HTTPS proxy.
 
 This command prepares the application Python environment and locked frontend dependencies as needed, applies database migrations, and starts the website, workers and cleanup scheduler. With the current `SANDBOX_ENABLED=false` setting it does **not** install, build or start Cuckoo or a Windows VM, and does not require sandbox readiness. The existing local PostgreSQL and Redis host packages must be installed. No sudo is needed on the prepared host.
 
@@ -25,7 +25,22 @@ On **New analysis**, the **Software vulnerability lookup** fields let you supply
 
 EXE, MSI and BAT upload, static analysis, YARA, configured reputation services, review history and PDF/JSON reports remain available. Reports explicitly label sandbox, behavior and network evidence as unavailable while the sandbox is disabled. Provider failures do not prevent the remaining analysis steps or report generation. No successful sandbox execution is simulated.
 
-`npm start` uses a cached production frontend build, with separate analysis, SSL and maintenance workers. A supervisor restarts crashed services automatically and limits managed log growth. Repeating startup reuses unchanged processes. Changes to backend code or runtime configuration drain workers before restarting them. Stop with `npm stop`; check services with `npm run status`. Use `npm run dev` only for development.
+`npm start` uses a cached production frontend build, with separate analysis, SSL, CVE and maintenance workers. A supervisor restarts crashed services automatically and limits managed log growth. Repeating startup reuses unchanged processes. Changes to backend code or runtime configuration drain workers before restarting them. Stop with `npm stop` and check services with `npm run status`. Use `npm run dev` only for development.
+
+## Global CVE Feed
+
+[Assignment, onboarding and upload operations](docs/vm-workspace.md) covers the availability wizard, personal runbook, dashboard drill-down, storage lookup and read-only expiry preview.
+
+Open **Global CVE Feed** at `/cves` with `scan.view`. The feed covers public disclosures across all products and years, including unscored CVEs. It runs independently of sample analysis and inventory matches. **Triage policy** requires `settings.manage` to save changes. **Sources** shows sync times, missing credentials, retries and import progress.
+
+Add the optional server variables `NVD_API_KEY` and `VULNCHECK_API_TOKEN` to the ignored root `.env`. Leave missing values blank. Git, PostgreSQL and Redis are required locally. From the project root, start the application, then optionally trigger the import immediately in another terminal.
+
+```bash
+npm start
+npm run cves:import
+```
+
+Celery Beat automatically initiates and resumes collection every minute. The import command queues due work and keeps the existing checkpoints. See [collector operation and recovery](docs/global-cve-feed.md) for Compose commands, scheduling, source attribution and verification.
 
 For automatic startup when your user session starts:
 
@@ -388,7 +403,7 @@ docker compose down
 docker compose up -d --build
 
 # Apply only backend/provider .env changes to an already running stack.
-docker compose up -d --force-recreate api worker scheduler
+docker compose up -d --force-recreate api worker cve-worker scheduler
 ```
 
 Do not add `-v` to `down` unless intentionally deleting volumes. Changing `.env` does not change passwords inside an already initialized PostgreSQL volume. Local and Docker histories remain separate; changing modes does not migrate them.
@@ -438,6 +453,7 @@ This optional degraded-mode check performs a real upload, waits for processing, 
 | `./start` says the Python environment is missing | Run `bash setup-local.sh` from the repository root as your normal user. |
 | Python dependencies fail during Cuckoo installation | Keep Cuckoo on Python 3.10 and use its separate lockfile/environment. Inspect the setup error before changing pins. |
 | PostgreSQL binaries are missing | Install the PostgreSQL **server** package; the launcher searches `/usr/lib/postgresql/*/bin`. |
+| PostgreSQL exits twice after reboot | Check `.local/logs/postgres.log`. A PID in `postmaster.pid` can be reused by an unrelated process. Verify the executable, boot time and database listeners before any recovery. The launcher leaves old [socket locks](https://www.postgresql.org/docs/18/runtime-config-connection.html) intact and uses a private `.local/run/pg-<boot-time>` socket directory if needed. The local TCP port stays the same. |
 | PostgreSQL password mismatch | Restore the password matching the existing data directory or perform an intentional database password change. Do not delete the database. |
 | Port already in use | Inspect `ss -ltnp` and stop only the service you recognize, or consistently reconfigure local service ports. |
 | Host can open the app, another machine cannot | Check the active LAN IP, `FRONTEND_HOST`, port 3100 (local) or 8080 (Docker), host firewall and Wi-Fi peer isolation. |
@@ -453,24 +469,26 @@ This optional degraded-mode check performs a real upload, waits for processing, 
 
 [API reference](docs/API.md) · [Security boundary](docs/SECURITY.md) · [Worker semantics](workers/README.md)
 
-## Automatic seven-day retention
+## Package and assessment retention
+
+Portal packages expire **72 hours after the last completed UTC upload**. The maintenance worker checks once a minute. Assessment results and reports keep their separate seven-day schedule. See [storage paths and dry run](docs/vm-workspace.md#upload-storage) before deployment.
 
 Run `npm start` **from the repository root** for normal local startup (`npm stop` stops the managed processes). This invokes the existing startup manager, applies migrations, and starts the analysis worker, a dedicated maintenance worker, and Celery beat. The maintenance queue remains available even when both analysis worker slots are busy. Compose starts the same maintenance service. Restart existing processes after upgrading so they load the new task routes and locking code.
 
-Each analysis expires **168 hours after its original UTC creation time**, including existing records and failed analyses. The history list, sample history and analysis view show this deadline in the browser's local time. Reports and files are retained for seven days, with these safety rules:
+Each analysis expires **168 hours after its original UTC creation time**, including existing records and failed analyses. The history list, sample history and analysis view show this deadline in the browser's local time. Reports and assessment artifacts are retained for seven days.
 
 - Expiration is checked every minute. A complete storage sweep runs every 24 hours; temporary storage is checked hourly. A daily-only job could leave expired data for another day, so the minute check handles normal expiration separately. Deletion happens on the first available check after the deadline, not exactly at the millisecond. Downtime, cleanup errors and active work can delay it.
 - Queued/running analyses are never deleted. Upstream sandbox tasks must also be confirmed finished before deletion; a local timeout is insufficient. A job that finishes after its deadline becomes eligible immediately.
-- The cleaner removes stored JSON/PDF/HTML reports and per-analysis artifact trees, then engine results, normalized evidence, analyst decisions, linked audit entries and the history record. The upload and sample metadata are removed when the **last** referencing analysis is deleted. A fresh or running analysis of the same hash keeps its shared upload.
-- Unreferenced uploads and safe failed-job scratch files become eligible after **one hour**. Recent writes and scratch belonging to active jobs are protected. Application multipart/spooled uploads close automatically with their request; cleanup never sweeps the system `/tmp` directory or unrelated host directories.
+- At seven days the existing analysis cleaner removes stored reports, per-analysis artifact trees, engine results, evidence and the analysis record. The last referencing analysis retires sample metadata. Audit events and completed upload receipts survive. Active work protects shared binary content.
+- Staged chunks and safe failed-job scratch files become eligible after **one hour**. Unclaimed package files are reported for review. Recent writes and scratch belonging to active jobs are protected. Application multipart/spooled uploads close automatically with their request; cleanup never sweeps the system `/tmp` directory or unrelated host directories.
 - Files are deleted before the database references are committed away. Missing files are harmless on retry. A failed deletion leaves the analysis inventory intact, records `cleanup_retry_at`/`cleanup_error`, logs the analysis ID and error type, and retries after 24 hours. Some expired files may already have been removed when a later deletion fails. The UI marks these analyses “Cleanup pending.”
 - PostgreSQL transaction advisory locks allow only one cleaner across workers/hosts/beat instances, and coordinate upload/reanalysis creation with physical deletion. They release on process/connection termination without a time-based lease expiring halfway through cleanup. All instances must share the same database and storage; SQLite is only used for unit tests.
 
-Storage keys are restricted to `samples/<sha256>`, `reports/<analysis-uuid>.json|pdf|html`, `reports/<analysis-uuid>/...`, and `<analyses|artifacts|logs|screenshots|extracted|tmp|uploads>/<analysis-uuid>/...`. New artifact producers must use these owned directories and keep the job active until writing ends. Arbitrary paths in provider reports are never followed. Filesystem symlinks are rejected. The S3/MinIO path removes **every object version and delete marker**, not just a marker hiding the latest version. The bucket credential needs version listing/deletion and multipart listing/abort permissions in addition to the existing read/write permissions. Object Lock or denied deletion produces a retryable failure.
+Storage keys are restricted to `samples/<sha256>`, `reports/<analysis-uuid>.json|pdf|html`, `reports/<analysis-uuid>/...`, and `<analyses|artifacts|logs|screenshots|extracted|tmp|uploads>/<analysis-uuid>/...`. New artifact producers must use these owned directories and keep the job active until writing ends. Arbitrary paths in provider reports are never followed. Filesystem symlinks are rejected. The S3/MinIO path removes **every object version and delete marker**, not just a marker hiding the latest version. The bucket credential needs version listing, read and deletion permissions and multipart listing/abort permissions in addition to the existing read/write permissions. Object Lock or denied deletion produces a retryable failure.
 
 CAPE/Cuckoo cleanup uses each recorded task ID, verifies its current state and sample hash, and calls the service's deletion endpoint. The Cuckoo 3 route is verified against this checkout's pinned upstream source; CAPE's task-delete API must be enabled. An unavailable service, changed endpoint, unknown submission outcome or denied deletion retains the local cleanup inventory and logs a retry. For the managed local Cuckoo 3 installation, the daily sweep also collects expired unreferenced shared binaries: it waits for all application and sandbox analyses to finish, stops only its managed Cuckoo writers, inventories all remaining submitted/target hashes, and restarts and checks the API. Incomplete inventory or unmanaged writers defer deletion. External sandbox caches, reputation providers' copies, independent backups and VM snapshots remain managed by their owning systems. Do not assume this local retention policy controls third-party retention. It does delete the application's uploaded bytes and analysis artifacts, and requests deletion of the owning sandbox's per-analysis results.
 
-Local cleanup logs are in `.local/logs/maintenance.log`; Compose logs are under the `maintenance` service. The scheduler stores its full/hourly sweep timestamps in PostgreSQL, so multiple beat instances or restarts do not repeat full sweeps continuously. Existing records older than seven days are eligible on the first check after deployment.
+Local cleanup logs are in `.local/logs/maintenance.log`; Compose logs are under the `maintenance` service. The scheduler stores its full/hourly sweep timestamps in PostgreSQL, so multiple beat instances or restarts do not repeat full sweeps continuously. Older packages and analyses are eligible on the first check after deployment under their respective schedules.
 
 Verification:
 

@@ -4,9 +4,9 @@ import re
 import threading
 from datetime import timedelta, timezone
 from sqlalchemy import String, cast, delete, or_, select
-from .models import Session, Job, Sample, Engine, Audit, Maintenance, Upload, UploadChunk, IntelligenceCache, SSLCheck, record_models, now
+from .models import AssignmentBatch, Session, Job, Sample, Engine, Audit, Maintenance, Upload, UploadChunk, IntelligenceCache, SSLCheck, record_models, now
 from .lifecycle import claim_cleanup, storage_guard
-from . import storage, sandbox_cleanup
+from . import storage, sandbox_cleanup, package_retention
 
 log=logging.getLogger('sentinel.retention')
 RETENTION=timedelta(hours=168)
@@ -43,6 +43,12 @@ def delete_job(db, job_id, at):
     if not job or job.status not in FINISHED or expires_at(job.created_at)>at: return False
     if job.cleanup_retry_at and utc(job.cleanup_retry_at)>at: return False
     sample=db.get(Sample, job.sample_id)
+    last_reference=not db.scalar(select(Job.id).where(Job.sample_id==sample.id, Job.id!=job.id).limit(1))
+    if last_reference and not sample.binary_expired_at:
+        # Never let the seven-day policy bypass binary ownership checks.
+        outcome, _ = package_retention.expire_one(db, sample.id, at, dry_run=False)
+        if outcome not in ('eligible', 'missing'):
+            raise RuntimeError('Package retention pending or needs review')
     sandbox=db.scalar(select(Engine).where(Engine.analysis_id==job.id, Engine.name=='sandbox'))
     if sandbox and sandbox.data.get('task_id'):
         # An upstream analysis reused by another job remains owned by that job.
@@ -59,13 +65,13 @@ def delete_job(db, job_id, at):
         storage.delete(f'reports/{job.id}.{extension}')
     storage.delete_prefix(f'reports/{job.id}/')
     for prefix in JOB_PREFIXES: storage.delete_prefix(f'{prefix}/{job.id}/')
-    last_reference=not db.scalar(select(Job.id).where(Job.sample_id==sample.id, Job.id!=job.id).limit(1))
-    if last_reference: storage.delete('samples/'+sample.sha256)
     # Physical deletion precedes the DB commit. A crash/failure leaves references
     # available for idempotent retry instead of losing the inventory of files.
     for model in (*record_models.values(), Engine):
         db.execute(delete(model).where(model.analysis_id==job.id))
     # Audit attribution survives the shorter sample/report retention period.
+    for receipt in db.scalars(select(Upload).where(Upload.analysis_id==job.id, Upload.state=='COMPLETED')):
+        receipt.state='EXPIRED'
     db.delete(job)
     db.flush()
     if last_reference:
@@ -87,9 +93,12 @@ def sweep_orphans(db, at, *, full, local_cache=False):
     storage_guard(db)
     # Serializes with upload persistence and reanalysis creation across instances.
     # Worker writes belong to RUNNING jobs, which always remain protected.
-    for upload in db.scalars(select(Upload).where(Upload.updated_at<=at-TEMPORARY).with_for_update(skip_locked=True)):
+    staged = select(UploadChunk.upload_id).where(UploadChunk.upload_id == Upload.id).exists()
+    for upload in db.scalars(select(Upload).where(Upload.updated_at<=at-TEMPORARY,
+            or_(Upload.state=='OPEN', staged)).with_for_update(skip_locked=True)):
         storage.delete_prefix(f'uploads/{upload.id}/')
-        db.execute(delete(UploadChunk).where(UploadChunk.upload_id==upload.id));db.delete(upload)
+        db.execute(delete(UploadChunk).where(UploadChunk.upload_id==upload.id))
+        if upload.state=='OPEN': db.delete(upload)
     db.flush()
     prefixes=PREFIXES if full else ('tmp','uploads','samples')
     for prefix in prefixes:
@@ -97,8 +106,11 @@ def sweep_orphans(db, at, *, full, local_cache=False):
             if utc(modified)>at-TEMPORARY: continue
             kind, identifier=owner(key)
             if prefix=='uploads' and identifier and db.get(Upload,identifier):continue
-            if kind=='sample' and db.scalar(select(Sample.id).where(Sample.sha256==identifier)): continue
+            # Unknown package files and upload directories are reported by
+            # package_retention. A hash-shaped filename alone proves nothing.
+            if prefix=='samples' and not key.startswith('samples/.tmp-'): continue
             job=db.get(Job, identifier) if kind=='job' else None
+            if prefix=='uploads' and not job: continue
             if job:
                 # Disposable scratch can go early after a failed/finished job,
                 # but reports, screenshots and evidence retain the full 7 days.
@@ -110,11 +122,6 @@ def sweep_orphans(db, at, *, full, local_cache=False):
             # in explicitly reserved temporary namespaces.
             if not kind and prefix not in ('tmp','uploads') and not key.rsplit('/',1)[-1].startswith('.tmp-'): continue
             storage.delete(key)
-    # DB-only samples left by an upload that failed before job creation.
-    for sample in db.scalars(select(Sample).where(Sample.created_at<=at-TEMPORARY,
-            ~select(Job.id).where(Job.sample_id==Sample.id).exists())):
-        storage.delete('samples/'+sample.sha256)
-        db.delete(sample)
     def protected_upload(key):
         kind, identifier=owner(key)
         return kind=='job' and (db.get(Job,identifier) is not None or db.get(Upload,identifier) is not None)
@@ -148,9 +155,14 @@ def cleanup(at=None, *, local_cache=False):
                 state=Maintenance(name='retention'); coordinator.add(state)
             full=not state.last_full_at or utc(state.last_full_at)<=at-DAILY
             temporary=full or not state.last_temporary_at or utc(state.last_temporary_at)<=at-TEMPORARY
+            packages=package_retention.expire_packages(Session, at, dry_run=False, inventory=full)
+            stats['failed']+=packages['failed']
             # Domain uploads are discarded after parsing; DB results expire here.
             # Active certificate workers remain protected until completion.
             with Session.begin() as db:
+                from .cve_assign import PREVIEW_LIFETIME
+                db.execute(delete(AssignmentBatch).where(AssignmentBatch.committed_at.is_(None),
+                    AssignmentBatch.created_at<=at-PREVIEW_LIFETIME))
                 db.execute(delete(SSLCheck).where(SSLCheck.created_at<=at-RETENTION,
                     SSLCheck.status.in_(['COMPLETED','FAILED'])))
             with Session() as db: ids=list(db.scalars(expired_query(at)))

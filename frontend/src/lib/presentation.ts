@@ -53,3 +53,9 @@ export function visibleEngines<T extends Engine>(rows: T[]): T[] {
     return [row];
   });
 }
+
+const percent = new Intl.NumberFormat('en', {style:'percent', maximumFractionDigits:4});
+
+export function probabilityPercent(value: number | null): string {
+  return value == null ? 'Pending' : percent.format(value);
+}

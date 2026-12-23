@@ -1,0 +1,32 @@
+.runbook {max-width:1100px;margin:auto;overflow-wrap:anywhere}
+.book-row,.book-tools,.book-links,.book-access,.book-controls,.book-path,.book-block h2 {display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.book-row,.book-path {justify-content:space-between}
+.book-tools {margin:20px 0}
+.book-tools .search-field {flex:1 1 260px;width:auto;min-width:0}
+.book-progress,.book-block {padding:22px 26px;margin-bottom:16px}
+.book-progress {background:linear-gradient(115deg,#122721,#111a22);border-color:#274338}
+.book-progress progress {display:block;width:100%;height:8px;accent-color:var(--mint);margin:14px 0}
+.book-progress span,.book-block h2 span {color:var(--mint);font-size:12px;font-weight:500}
+.book-progress p,.book-block small {color:#a6b7c7;font-size:12px}
+.book-block h2 {font-size:18px}
+.book-block h2 span {font-family:monospace;border:1px solid #30493d;background:#142721;padding:5px 7px;border-radius:6px}
+.book-access {font-size:12px;gap:8px;color:#efbc76;cursor:pointer}
+.book-access.received {color:var(--mint)}
+.runbook input[type=checkbox] {width:16px;height:16px;accent-color:var(--mint)}
+.book-block p {margin-top:14px}
+.book-steps {white-space:pre-line;line-height:1.7;color:#afbdcc;font-size:13px;margin:6px 0 12px}
+.book-path {background:#0d1218;padding:6px 10px;margin-top:6px;border-radius:6px}
+.book-path code {white-space:pre-wrap;font-size:12px;user-select:all}
+.book-links {align-items:stretch;margin-top:18px;gap:8px}
+.book-links a {border:1px solid var(--border);background:#0d1218;border-radius:7px;padding:10px 13px;font-size:12px}
+.book-links a:hover {border-color:#458a72}
+.book-links span {display:flex;align-items:center;gap:8px;color:var(--mint);margin-bottom:3px;font-weight:600}
+.book-review {color:#eec38d;background:#231e19;padding:10px 14px;border-radius:6px;font-size:12px}
+.book-controls {justify-content:flex-end;gap:4px;border-top:1px solid var(--border);margin-top:16px;padding-top:10px}
+body:has(.book-editor[open]) {overflow:hidden}
+.book-editor {margin:auto;width:min(600px,95vw);max-height:92dvh;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:12px}
+.book-editor::backdrop {background:#030709bb;backdrop-filter:blur(3px)}
+.book-editor form {margin:0}
+.book-editor fieldset {display:grid;grid-template-columns:minmax(100px,1fr) minmax(90px,1.25fr) auto;gap:6px;min-width:0}
+.book-editor input[type=url] {grid-column:1/-1}
+@media(max-width:640px){.book-block,.book-progress {padding:16px}.book-links a {width:100%}.runbook .page-heading {flex-wrap:wrap}}

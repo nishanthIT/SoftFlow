@@ -13,7 +13,7 @@ from .config import settings
 from .models import Session,User,Sample,Job,Engine,Audit,ENGINES,TERMINAL,engine
 from . import policy
 from .models import record_models
-from . import storage, uploads, sample_io
+from . import storage, uploads, sample_io, package_retention
 from .provider_status import sanitize, check as check_provider
 from .reporting import build_report, outcome
 from .public_results import document as public_document, clean as public_clean, security_state
@@ -22,7 +22,7 @@ from .lifecycle import storage_guard
 from .retention import expiration
 from typing import Literal
 from .software_identity import SoftwareIdentity
-from . import auth
+from . import auth, runbook
 
 @asynccontextmanager
 async def lifespan(app):
@@ -32,11 +32,17 @@ async def lifespan(app):
         if not db.scalar(select(User).where(User.username=='LAN workspace')):
             db.add(User(username='LAN workspace',role='workspace'))
         auth.seed(db)
+        runbook.seed(db)
     yield
 app=FastAPI(title='Security Scan API',version='1.1.0',lifespan=lifespan,docs_url='/api/docs',openapi_url='/api/openapi.json')
 from .ssl_checks import router as ssl_router
 app.include_router(ssl_router)
+from .cve_api import router as cve_router
+from .cve_assign import router as assignment_router
+app.include_router(assignment_router)
+app.include_router(cve_router)
 app.include_router(auth.router)
+app.include_router(runbook.router)
 from .ownership import router as ownership_router
 app.include_router(ownership_router)
 from .team_requests import router as requests_router
@@ -87,6 +93,7 @@ async def security(request,call_next):
 def serialize(row):
     data={c.name:getattr(row,c.name) for c in row.__table__.columns}
     if isinstance(row, Job): data.update(expiration(row))
+    if isinstance(row, Sample): data.update(package_retention.describe(row))
     return data
 def new_job(db,sample_id,consent,filename=None,software_identity=None):
     principal=auth.actor_context.get()
@@ -120,7 +127,8 @@ async def upload(file:UploadFile=File(...),external_consent:bool=Form(False),
                     except ValueError as error:raise HTTPException(422,str(error))
             return await asyncio.to_thread(persist)
     except OSError as error:
-        if error.errno in (errno.ENOSPC,errno.EDQUOT):raise HTTPException(507,'Insufficient storage for upload')
+        if error.errno in (errno.ENOSPC,errno.EDQUOT,errno.EROFS,errno.EACCES):
+            raise uploads.storage_failure('multipart',error,'Upload storage is unavailable or full') from None
         raise
 
 class UploadStart(BaseModel):
@@ -165,7 +173,10 @@ class Start(BaseModel):
 def start(body:Start):
     with Session.begin() as db:
         storage_guard(db, shared=True)
-        if not db.get(Sample,body.sample_id): raise HTTPException(404,'Sample not found')
+        sample=db.get(Sample,body.sample_id)
+        if not sample: raise HTTPException(404,'Sample not found')
+        if sample.binary_expired_at:
+            raise HTTPException(410,'This package expired. Upload the file again to start an analysis.')
         return {'analysis_id':new_job(db,body.sample_id,body.external_consent,software_identity=body.software_identity.model_dump() if body.software_identity else None)}
 @app.get('/api/samples')
 def samples(limit:int=50,offset:int=0):

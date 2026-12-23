@@ -16,7 +16,7 @@ import time
 from dotenv import dotenv_values
 
 ROOT=Path(__file__).resolve().parents[1]
-REQUIRED={'postgres','redis','api','worker','ssl-worker','maintenance','scheduler','frontend'}
+REQUIRED={'postgres','redis','api','worker','ssl-worker','cve-worker','maintenance','scheduler','frontend'}
 
 def trim_logs(directory,limit=20*1024*1024,keep=5*1024*1024):
     for path in directory.glob('*.log'):

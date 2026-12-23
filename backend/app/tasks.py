@@ -11,6 +11,7 @@ from .models import Session, Job, Sample, Engine, SSLCheck, ENGINES, TERMINAL, n
 from . import providers, storage, static, policy, sample_io, intelligence, artifacts
 from .provider_status import diagnostic, sanitize
 from .reporting import build_report
+from .cve_sync import ORDER as CVE_SOURCES
 from .retention import FINISHED
 from .sandbox_cleanup import endpoint_identity
 from fastapi.encoders import jsonable_encoder
@@ -23,6 +24,18 @@ celery.conf.beat_schedule.update({
     'retention-expiration-check': {'task':'app.tasks.cleanup', 'schedule':60.0},
 })
 celery.conf.task_routes={'app.tasks.cleanup': {'queue':'maintenance'},'app.tasks.dispatch': {'queue':'maintenance'},'app.tasks.ssl_run': {'queue':'ssl'}}
+celery.conf.task_routes['app.tasks.collect_cves'] = {'queue': 'cve'}
+celery.conf.beat_schedule.update({
+    'cve-' + source: {'task': 'app.tasks.collect_cves', 'args': (source,), 'schedule': 60.0,
+                      'options': {'expires': 60}}
+    for source in CVE_SOURCES
+})
+
+
+@celery.task(name='app.tasks.collect_cves', ignore_result=True, soft_time_limit=2100, time_limit=2160)
+def collect_cves(source):
+    from .cve_sync import run
+    return run(source, Session)
 
 
 @celery.task(name='app.tasks.cleanup', ignore_result=True)

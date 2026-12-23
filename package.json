@@ -4,6 +4,7 @@
   "scripts": {
     "setup": "bash scripts/setup.sh",
     "start": "bash start.sh",
+    "cves:import": "PYTHONPATH=backend .venv-local/bin/python -m app.cve_sync start",
     "start:presentation": "bash start.sh --presentation",
     "dev": "bash start.sh --dev --allow-degraded",
     "service:install": ".venv-local/bin/python scripts/service.py install",

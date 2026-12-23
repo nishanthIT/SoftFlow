@@ -1,0 +1,393 @@
+[
+  {
+    "id": "virtual-desktop",
+    "title": "Virtual Desktop",
+    "purpose": "Connect to the Ramboll environment from TCS using Citrix VDI.",
+    "steps": "Submit the Virtual Desktop Request in ServiceNow. Choose cost center for “Cost covered by”. The owner fills in automatically.\nCall the helpdesk at +91 124 461 1970 for a password reset. If you cannot call, raise a Service Desk incident.",
+    "links": [
+      {
+        "kind": "Open tool",
+        "label": "Citrix VDI",
+        "url": "https://ramboll.cloud.com/"
+      },
+      {
+        "kind": "Request access",
+        "label": "Virtual Desktop Request",
+        "url": "https://ramboll.service-now.com/GSP?id=sc_cat_item&table=sc_cat_item&sys_id=70c166aa8764a15cfc17bbf09bbb3501&recordUrl=com.glideapp.servicecatalog_cat_item_view.do%3Fv%3D1&sysparm_id=70c166aa8764a15cfc17bbf09bbb3501"
+      },
+      {
+        "kind": "Reference ticket",
+        "label": "RITM1575643",
+        "url": "https://ramboll.service-now.com/sc_req_item.do?sys_id=bb7edb03c32a5a10d58b21f0e0013175&sysparm_stack=sc_req_item_list.do?sysparm_query=active=true"
+      },
+      {
+        "kind": "Reference ticket",
+        "label": "INC1883421 · password reset",
+        "url": "https://ramboll.service-now.com/incident.do?sys_id=199e1f43c32a5a10d58b21f0e001319d&sysparm_record_target=incident&sysparm_record_row=74&sysparm_record_rows=338&sysparm_record_list=caller_id%3D762b9f6dc3bf519c26982a4ce0013112%5EORDERBYDESCsys_created_on"
+      }
+    ],
+    "tracked": true,
+    "review": "",
+    "paths": []
+  },
+  {
+    "id": "o365-license",
+    "title": "O365 License",
+    "purpose": "Use Microsoft Teams, Outlook and other Microsoft 365 tools at Ramboll.",
+    "steps": "Raise a ServiceNow service request to activate your Office 365 license. Allow about one hour after assignment for access to appear.",
+    "links": [
+      {
+        "kind": "Reference ticket",
+        "label": "INC1884131",
+        "url": "https://ramboll.service-now.com/incident.do?sys_id=5060a5bd87b656102f71c88c8bbb3511&sysparm_stack=incident_list.do?sysparm_query=active=true"
+      }
+    ],
+    "tracked": true,
+    "review": "",
+    "paths": []
+  },
+  {
+    "id": "rapid7",
+    "title": "Rapid7",
+    "purpose": "Use InsightVM, Ramboll’s primary vulnerability assessment tool, and Agent Management.",
+    "steps": "Raise a ServiceNow incident for AD group SYNC_AAD-EnterpriseApplication-Rapid7Cloud.\nThe authorized console administrator adds the approved username under Administration Console → Users → User Management → Add Users. The source specifies Global Admin. Confirm approval for this privilege before assignment. Finish with Next and Add.\nThe administrator enables platform access through Administration → Run Commands with “platform-login enable User_Name”. If the platform is missing, ask Karan to contact the Ramboll point of contact.",
+    "links": [
+      {
+        "kind": "Open tool",
+        "label": "Rapid7 Insight",
+        "url": "https://insight.rapid7.com/login"
+      },
+      {
+        "kind": "Reference ticket",
+        "label": "INC1878270",
+        "url": "https://ramboll.service-now.com/incident.do?sys_id=fe6a494fc3d29e10095c16edd40131bc&sysparm_record_target=incident&sysparm_record_row=37&sysparm_record_rows=290&sysparm_record_list=caller_id%3D32735be0db539d502a2b96f8f496191b%5EORDERBYDESCsys_created_on"
+      }
+    ],
+    "tracked": true,
+    "review": "Rapid7 and CyCognito share reference INC1878270 in the source. Confirm this applies to both.",
+    "paths": []
+  },
+  {
+    "id": "cycognito",
+    "title": "CyCognito",
+    "purpose": "Monitor Ramboll’s external attack surface.",
+    "steps": "Raise a ServiceNow incident for AD group ROLE_CyCognito-SSO-Users. Your first sign-in adds you to the application’s user list.",
+    "links": [
+      {
+        "kind": "Open tool",
+        "label": "CyCognito",
+        "url": "https://platform.cycognito.com/login"
+      },
+      {
+        "kind": "Reference ticket",
+        "label": "INC1878270",
+        "url": "https://ramboll.service-now.com/incident.do?sys_id=fe6a494fc3d29e10095c16edd40131bc&sysparm_record_target=incident&sysparm_record_row=37&sysparm_record_rows=290&sysparm_record_list=caller_id%3D32735be0db539d502a2b96f8f496191b%5EORDERBYDESCsys_created_on"
+      }
+    ],
+    "tracked": true,
+    "review": "Rapid7 and CyCognito share reference INC1878270 in the source. Confirm this applies to both.",
+    "paths": []
+  },
+  {
+    "id": "microsoft-tvm",
+    "title": "Microsoft TVM",
+    "purpose": "Use Microsoft Threat and Vulnerability Management for secondary assessment and monitoring.",
+    "steps": "Request ROLE_PIM-Security-Vulnerability-Management to open the console and Service Support Administrator to raise vendor tickets. Activate the assigned roles in Azure PIM. The primary role lasts 10 hours and the Service Support Administrator Entra role lasts 8 hours.",
+    "links": [
+      {
+        "kind": "Open tool",
+        "label": "Microsoft Security",
+        "url": "https://security.microsoft.com/machines?tid=c8823c91-be81-4f89-b024-6c3dd789c106"
+      },
+      {
+        "kind": "Open tool",
+        "label": "Azure portal · activate roles",
+        "url": "https://portal.azure.com/?microsoft_aad_iam_forceRefreshPermission=true&tokencaching=false#view/Microsoft_Azure_PIMCommon/ActivationMenuBlade/~/aadgroup"
+      },
+      {
+        "kind": "Reference ticket",
+        "label": "INC1895981",
+        "url": "https://ramboll.service-now.com/incident.do?sys_id=2bc6135b2b179e5423f8f175fe91bf85&sysparm_record_target=incident&sysparm_record_row=8&sysparm_record_rows=286&sysparm_record_list=active%3Dfalse%5Ecaller_id%3D762b9f6dc3bf519c26982a4ce0013112%5EORDERBYDESCsys_created_on"
+      }
+    ],
+    "tracked": true,
+    "review": "",
+    "paths": []
+  },
+  {
+    "id": "azure-devops",
+    "title": "Azure Devops",
+    "purpose": "Track project work and milestones in TCS-VMST, maintained by CIS VMST associates.",
+    "steps": "Ask Karan or Lekshmi to grant access to the TCS-VMST project.",
+    "links": [
+      {
+        "kind": "Open tool",
+        "label": "TCS-VMST",
+        "url": "https://dev.azure.com/ramboll/TCS-VMST"
+      }
+    ],
+    "tracked": true,
+    "review": "",
+    "paths": []
+  },
+  {
+    "id": "servicenow",
+    "title": "ServiceNow Vulnerability Management Group",
+    "purpose": "Handle incidents, service requests and software testing tickets assigned to the CIS VM team.",
+    "steps": "Submit “Request Access to ServiceNow” for the Vulnerability Management assignment group. After approval, open ServiceNow in Chrome for full access.",
+    "links": [
+      {
+        "kind": "Open tool",
+        "label": "Vulnerability Management dashboard",
+        "url": "https://ramboll.service-now.com/now/nav/ui/classic/params/target/%24pa_dashboard.do%3Fsysparm_dashboard%3D2bbf2161770230107384c087cc5a9924%26sysparm_tab%3D3fbf2161770230107384c087cc5a992c%26sysparm_cancelable%3Dtrue%26sysparm_editable%3Dundefined%26sysparm_active_panel%3Dfalse"
+      },
+      {
+        "kind": "Request access",
+        "label": "ServiceNow",
+        "url": "https://ramboll.service-now.com/GSP?id=sc_cat_item&table=sc_cat_item&sys_id=d6cda9f4dbb57740187868684b9619a9&searchTerm=servicenow"
+      },
+      {
+        "kind": "Reference ticket",
+        "label": "RITM1266244",
+        "url": "https://ramboll.service-now.com/sc_req_item.do?sys_id=215230f197a6e914b028b346f053afb6&sysparm_view=ess&sysparm_record_target=sc_req_item&sysparm_record_row=8&sysparm_record_rows=14&sysparm_record_list=active%3Dfalse%5Erequested_for%3D32735be0db539d502a2b96f8f496191b%5Erequested_for%3D32735be0db539d502a2b96f8f496191b%5EORDERBYDESCnumber"
+      }
+    ],
+    "tracked": true,
+    "review": "",
+    "paths": []
+  },
+  {
+    "id": "test-server",
+    "title": "Test Server (Windows)",
+    "purpose": "Use the Windows test server and its installed application security tools, including Burp Suite.",
+    "steps": "Create a ServiceNow ticket for access to ramcphsec01t (10.4.3.128). Open the server through CyberArk after approval.",
+    "links": [
+      {
+        "kind": "Open tool",
+        "label": "CyberArk",
+        "url": "https://aap4539.id.cyberark.cloud/login?redirectUrl=https%3A%2F%2Framboll.cyberark.cloud%2Fprivilegecloud%2FAccounts"
+      },
+      {
+        "kind": "Reference ticket",
+        "label": "INC1895988",
+        "url": "https://ramboll.service-now.com/incident.do?sys_id=3879935b2b579e5423f8f175fe91bfe9&sysparm_record_target=incident&sysparm_record_row=18&sysparm_record_rows=300&sysparm_record_list=caller_id%3D762b9f6dc3bf519c26982a4ce0013112%5EORDERBYDESCsys_created_on"
+      }
+    ],
+    "tracked": true,
+    "review": "",
+    "paths": []
+  },
+  {
+    "id": "shared-folder",
+    "title": "Shared Folder",
+    "purpose": "Find installation files for software requests in the two shared software repositories.",
+    "steps": "Copy the network paths into Windows File Explorer. Use INC1883614 as the access reference. The source does not name an approver.",
+    "links": [
+      {
+        "kind": "Reference ticket",
+        "label": "INC1883614",
+        "url": "https://ramboll.service-now.com/incident.do?sys_id=040820abc366da10095c16edd401317d&sysparm_record_target=incident&sysparm_record_row=21&sysparm_record_rows=286&sysparm_record_list=active%3Dfalse%5Ecaller_id%3D762b9f6dc3bf519c26982a4ce0013112%5EORDERBYDESCsys_created_on"
+      }
+    ],
+    "tracked": true,
+    "review": "Verify the spelling “Approved Software Repostroy” on the share. The source spelling is preserved.",
+    "paths": [
+      "\\\\ramchesun01\\test-sccm$\\Approved Software Repostroy",
+      "\\\\It\\sccm\\PrePackagedMedia"
+    ]
+  },
+  {
+    "id": "teams-email",
+    "title": "Teams and Email Groups",
+    "purpose": "Collaborate with stakeholders and find operational runbooks and team documents.",
+    "steps": "Select “Request to Access” in each Microsoft Teams group. The respective owners approve membership. Ask Karan to add you to the Vulnerability team email distribution list.",
+    "links": [
+      {
+        "kind": "Request access",
+        "label": "IT Tools and Security Services",
+        "url": "https://teams.microsoft.com/l/team/19%3A7f114d86942c4d709743a6e66447f9bc%40thread.tacv2/conversations?groupId=9ddb7110-0169-4560-a61a-2b3e89151533&tenantId=c8823c91-be81-4f89-b024-6c3dd789c106"
+      },
+      {
+        "kind": "Request access",
+        "label": "TCS and CIS Collaboration",
+        "url": "https://teams.microsoft.com/l/team/19%3AOlYsuwom38La6fMlXYVxYQcktP6X12iddM1CncY_zs41%40thread.tacv2/conversations?groupId=54a238b4-eaf6-450d-8040-2ad0c660faa8&tenantId=c8823c91-be81-4f89-b024-6c3dd789c106"
+      },
+      {
+        "kind": "Request access",
+        "label": "ITSS Collaboration for Ramboll",
+        "url": "https://teams.microsoft.com/l/team/19%3AcKg9mZOhpvq4MJh2mysAFQynjhVWoJ_qCHzMwtRZq3w1%40thread.tacv2/conversations?groupId=417743b8-4dd4-4e8d-a9d5-75e6b6741c7d&tenantId=c8823c91-be81-4f89-b024-6c3dd789c106"
+      },
+      {
+        "kind": "Request access",
+        "label": "Cycognito - Ramboll",
+        "url": "https://teams.microsoft.com/l/team/19%3ASbuUq0PgLrkt5a94Htwi4mZH0iuVKhzgORy8-BIKF7k1%40thread.tacv2/conversations?groupId=3c955b7e-3e01-42b9-ae47-cfea5981e5e2&tenantId=c8823c91-be81-4f89-b024-6c3dd789c106"
+      },
+      {
+        "kind": "Email",
+        "label": "vulnerability-management-and-security-testing@ramboll.com",
+        "url": "mailto:vulnerability-management-and-security-testing@ramboll.com"
+      }
+    ],
+    "tracked": true,
+    "review": "",
+    "paths": []
+  },
+  {
+    "id": "devops-tools",
+    "title": "DevOps Tools",
+    "purpose": "Use JFrog Xray and SonarQube for static testing of onboarded applications.",
+    "steps": "Submit “Request Access to the DevOps tools” through the ServiceNow catalog.",
+    "links": [
+      {
+        "kind": "Open tool",
+        "label": "Artifactory",
+        "url": "https://artifactory.ramboll.com/ui/reports/2"
+      },
+      {
+        "kind": "Open tool",
+        "label": "SonarQube",
+        "url": "https://sonarqube.ramboll.com/projects"
+      },
+      {
+        "kind": "Request access",
+        "label": "DevOps tools",
+        "url": "https://ramboll.service-now.com/GSP?id=sc_cat_item&table=sc_cat_item&sys_id=11ae638697aca51447977ddfe153afa9&searchTerm=devops"
+      },
+      {
+        "kind": "Reference ticket",
+        "label": "RITM1541537",
+        "url": "https://ramboll.service-now.com/sc_req_item.do?sys_id=91e5a3c8c32d1290a464d45a05013196&sysparm_view=ess&sysparm_record_target=sc_req_item&sysparm_record_row=3&sysparm_record_rows=19&sysparm_record_list=opened_by%3D32735be0db539d502a2b96f8f496191b%5EORDERBYDESCnumber"
+      }
+    ],
+    "tracked": true,
+    "review": "",
+    "paths": []
+  },
+  {
+    "id": "software-store",
+    "title": "Additional software installations",
+    "purpose": "Install additional software such as PuTTY.",
+    "steps": "Find the package in the Software store and follow its installation instructions.",
+    "links": [
+      {
+        "kind": "Open tool",
+        "label": "Software store",
+        "url": "https://softwarestore.ramboll.com/Shopping.aspx"
+      }
+    ],
+    "tracked": false,
+    "review": "",
+    "paths": []
+  },
+  {
+    "id": "cuckoo",
+    "title": "Cuckoo Sandbox",
+    "purpose": "Analyze executable packages for software assessments.",
+    "steps": "Ask the team for the approved access procedure and the internal sandbox address. The source provides no direct link.",
+    "links": [],
+    "tracked": true,
+    "review": "",
+    "paths": []
+  },
+  {
+    "id": "rambla",
+    "title": "Rambla for CIS",
+    "purpose": "Read the Cyber and Information Security (CIS) wiki.",
+    "steps": "Open the CIS workspace on SharePoint.",
+    "links": [
+      {
+        "kind": "Open document",
+        "label": "CIS wiki",
+        "url": "https://ramboll.sharepoint.com/sites/workspaces/How_We_Act/Information_Security"
+      }
+    ],
+    "tracked": false,
+    "review": "",
+    "paths": []
+  },
+  {
+    "id": "advisory",
+    "title": "Vulnerability Advisory",
+    "purpose": "Follow the standard advisory procedure for critical vulnerabilities.",
+    "steps": "Open the advisory SOP in the SharePoint Runbooks folder.",
+    "links": [
+      {
+        "kind": "Open document",
+        "label": "Zero-Day or Wildly Exploited Vulnerability Advisory SOP.docx",
+        "url": "https://ramboll.sharepoint.com/:w:/r/sites/TCSandCIACollaboration-VulnerabilityManagementAndAppsec/Shared%20Documents/Vulnerability%20Management%20And%20Appsec/Runbooks/Zero-Day%20or%20Wildly%20Exploited%20Vulnerability%20Advisory%20SOP.docx?d=wf88ca77755514d679758c4090c6c3f35&csf=1&web=1&e=tVDO4Q"
+      }
+    ],
+    "tracked": false,
+    "review": "",
+    "paths": []
+  },
+  {
+    "id": "guidelines",
+    "title": "Guideline and Runbook",
+    "purpose": "Find common guidelines and operational runbooks.",
+    "steps": "Check the destination with the team before relying on this as the common folder.",
+    "links": [
+      {
+        "kind": "Open document",
+        "label": "Zero-Day or Wildly Exploited Vulnerability Advisory SOP.docx",
+        "url": "https://ramboll.sharepoint.com/:w:/r/sites/TCSandCIACollaboration-VulnerabilityManagementAndAppsec/Shared%20Documents/Vulnerability%20Management%20And%20Appsec/Runbooks/Zero-Day%20or%20Wildly%20Exploited%20Vulnerability%20Advisory%20SOP.docx?d=wf88ca77755514d679758c4090c6c3f35&csf=1&web=1&e=vda9ru"
+      }
+    ],
+    "tracked": false,
+    "review": "This link opens the same advisory SOP as section 15. Confirm the intended folder or guideline.",
+    "paths": []
+  },
+  {
+    "id": "it-structure",
+    "title": "IT Organization Structure",
+    "purpose": "Learn which teams make up the IT organization.",
+    "steps": "Review the IT organization chart on SharePoint.",
+    "links": [
+      {
+        "kind": "Open document",
+        "label": "IT_Org_Chart.pdf",
+        "url": "https://ramboll.sharepoint.com/sites/workspaces/Support/IT_and_Business_Applications/Documents/ORG%20CHART/IT_Org_Chart.pdf"
+      }
+    ],
+    "tracked": false,
+    "review": "",
+    "paths": []
+  },
+  {
+    "id": "solarwinds",
+    "title": "SolarWinds",
+    "purpose": "Use the read-only network inventory, pre-generated Network team reports and network node details.",
+    "steps": "Create a service request for ROLE_Solarwinds_Users and assign it to Identity & Email L4. CIS VMST access is read-only.",
+    "links": [
+      {
+        "kind": "Open tool",
+        "label": "SolarWinds",
+        "url": "https://solarwinds.ramboll.dk/Orion/SummaryView.aspx?ViewID=1"
+      },
+      {
+        "kind": "Reference ticket",
+        "label": "Incident",
+        "url": "https://ramboll.service-now.com/now/nav/ui/classic/params/target/incident.do%3Fsys_id%3Df30964842bd83250730ff4de5e91bfd2%26sysparm_stack%3D%26sysparm_view%3Dscrum"
+      }
+    ],
+    "tracked": true,
+    "review": "",
+    "paths": []
+  },
+  {
+    "id": "azure-app",
+    "title": "Azure App Request",
+    "purpose": "Review app consent requests from unverified publishers when users sign in to third-party applications with a Ramboll work or school account.",
+    "steps": "Request the Azure role ROLE_PIM-AAD-Application-Administrator for visibility of consent requests. Refer to the linked ServiceNow incident.",
+    "links": [
+      {
+        "kind": "Reference ticket",
+        "label": "Incident",
+        "url": "https://ramboll.service-now.com/now/nav/ui/classic/params/target/incident.do%3Fsys_id%3D6dda21effb6fd2506b74fa3bbeefdc72%26sysparm_stack%3D%26sysparm_view%3Dscrum"
+      }
+    ],
+    "tracked": true,
+    "review": "The source links to a ServiceNow incident. Confirm the intended Azure console or request form.",
+    "paths": []
+  }
+]

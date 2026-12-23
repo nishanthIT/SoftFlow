@@ -7,7 +7,7 @@ root=Path(__file__).resolve().parents[1];local=root/'.local';run=local/'run';log
 state={};values={};env={}
 py=str(root/'.venv-local/bin/python');statefile=run/'processes.json'
 manager_lock=None
-APP_SERVICES={'frontend','api','worker','ssl-worker','maintenance','scheduler'}
+APP_SERVICES={'frontend','api','worker','ssl-worker','cve-worker','maintenance','scheduler'}
 
 def runtime_signature():
     digest=hashlib.sha256()
@@ -15,7 +15,7 @@ def runtime_signature():
         digest.update(path.name.encode());digest.update(path.read_bytes())
     digest.update((root/'backend/requirements.txt').read_bytes())
     digest.update(values.get('PRESENTATION_MODE','false').encode())
-    keys=set(dotenv_values(root/'.env'))|{'APP_ENV','PRESENTATION_MODE','SANDBOX_ENABLED','FRONTEND_RELEASE','API_INTERNAL_URL','API_PORT','FRONTEND_PORT','FRONTEND_HOST'}
+    keys=set(dotenv_values(root/'.env'))|{'APP_ENV','NVD_API_KEY','VULNCHECK_API_TOKEN','PRESENTATION_MODE','SANDBOX_ENABLED','FRONTEND_RELEASE','API_INTERNAL_URL','API_PORT','FRONTEND_PORT','FRONTEND_HOST'}
     digest.update(json.dumps({key:values.get(key) for key in sorted(keys)},sort_keys=True).encode())
     digest.update(Path(__file__).read_bytes())
     digest.update((root/'scripts/production.py').read_bytes())
@@ -90,6 +90,21 @@ def wait_port(port,seconds=60):
         except OSError:time.sleep(.5)
     raise RuntimeError(f'Port {port} did not become ready; inspect .local/logs')
 
+def postgres_socket_directory(port):
+    """Keep PostgreSQL's old socket and lock intact when they survived a reboot."""
+    lock=run/f'.s.PGSQL.{port}.lock'
+    if not lock.is_file():return run
+    boot=int(next(line for line in Path('/proc/stat').read_text().splitlines()
+                  if line.startswith('btime ')).split()[1])
+    if lock.lstat().st_ctime>=boot:return run
+    # A reused PID can keep the pre-boot socket name reserved. The application
+    # connects over loopback TCP, so use a private socket for this boot only.
+    directory=run/f'pg-{boot}'
+    directory.mkdir(mode=0o700,exist_ok=True)
+    if directory.is_symlink() or directory.stat().st_uid!=os.getuid() or directory.stat().st_mode & 0o077:
+        raise RuntimeError('PostgreSQL requires a private local socket directory')
+    return directory
+
 def save_running_state():
     remaining={name:item for name,item in state.items() if alive(item)}
     temporary=statefile.with_suffix('.tmp')
@@ -107,7 +122,7 @@ def stop_services(names,timeout):
             # pool itself. Signalling the whole group also terminates task children.
             # PostgreSQL INT requests a clean fast shutdown, including checkpoint;
             # TERM is smart shutdown and waits indefinitely for idle clients.
-            if name in ('worker','ssl-worker','maintenance','postgres'):
+            if name in ('worker','ssl-worker','cve-worker','maintenance','postgres'):
                 os.kill(item['pid'],signal.SIGINT if name=='postgres' else signal.SIGTERM)
             else:os.killpg(item['pid'],signal.SIGTERM)
         except ProcessLookupError:pass
@@ -130,8 +145,8 @@ def stop():
     try:timeout=float(values.get('LOCAL_SHUTDOWN_TIMEOUT','120'))
     except ValueError:raise RuntimeError('LOCAL_SHUTDOWN_TIMEOUT must be a number of seconds')
     if not 1<=timeout<=7200:raise RuntimeError('LOCAL_SHUTDOWN_TIMEOUT must be between 1 and 7200 seconds')
-    known={'proxy','frontend','scheduler','api','worker','ssl-worker','maintenance','cuckoo-api','cuckoo-core','redis','postgres'}
-    phases=[['proxy','frontend','scheduler','api'],['worker','ssl-worker','maintenance'],['cuckoo-api','cuckoo-core'],
+    known={'proxy','frontend','scheduler','api','worker','ssl-worker','cve-worker','maintenance','cuckoo-api','cuckoo-core','redis','postgres'}
+    phases=[['proxy','frontend','scheduler','api'],['worker','ssl-worker','cve-worker','maintenance'],['cuckoo-api','cuckoo-core'],
             [name for name in state if name not in known],['redis'],['postgres']]
     try:
         # Keep sandbox, broker and DB alive until consumers have really exited.
@@ -239,7 +254,7 @@ def main():
         if any(name in APP_SERVICES and alive(item) and item.get('runtime_signature')!=runtime_signature() for name,item in state.items()):
             message('APP','Code or runtime mode changed; draining managed application services before restart')
             stop_services(['proxy','frontend','scheduler','api'],120)
-            stop_services(['worker','ssl-worker','maintenance'],120)
+            stop_services(['worker','ssl-worker','cve-worker','maintenance'],120)
         if not sys.platform.startswith('linux'):raise RuntimeError('Managed local startup requires Linux; use the documented container deployment elsewhere')
         if not (root/'.env').is_file():raise RuntimeError('Configuration is missing. Run npm run setup.')
         for binary in ['redis-server','node','ip']:
@@ -256,7 +271,7 @@ def main():
             try:
                 subprocess.run([str(pg/'initdb'),'-D',str(pgdata),'--username=sentinel','--pwfile='+str(pw),'--auth-host=scram-sha-256','--auth-local=scram-sha-256'],check=True,stdout=(logs/'initdb.log').open('w'))
             finally:pw.unlink(missing_ok=True)
-        start('postgres',[str(pg/'postgres'),'-D',str(pgdata),'-h','127.0.0.1','-p',str(pg_port),'-k',str(run)])
+        start('postgres',[str(pg/'postgres'),'-D',str(pgdata),'-h','127.0.0.1','-p',str(pg_port),'-k',str(postgres_socket_directory(pg_port))])
         wait_port(pg_port)
         import psycopg
         with psycopg.connect(host='127.0.0.1',port=pg_port,user='sentinel',password=values['POSTGRES_PASSWORD'],dbname='postgres',autocommit=True) as db:
@@ -276,16 +291,18 @@ def main():
         if values.get('SANDBOX_ENABLED','true').lower()=='false':
             message('SANDBOX','Disabled by configuration. Static analysis and reports are available; runtime coverage remains explicitly unavailable.')
         else:start_cuckoo()
-        message('APP','Starting backend, analysis worker, maintenance worker and retention scheduler')
+        message('APP','Starting backend, analysis, CVE and maintenance workers and retention scheduler')
         start('api',[py,'-m','uvicorn','app.main:app','--host','127.0.0.1','--no-proxy-headers','--port',values['API_PORT']]);wait_port(int(values['API_PORT']))
         start('worker',[py,'-m','celery','-A','app.tasks','worker','--loglevel=WARNING','--concurrency=2','--max-tasks-per-child=20'])
         start('ssl-worker',[py,'-m','celery','-A','app.tasks','worker','--hostname=ssl@%h','--queues=ssl','--loglevel=INFO','--concurrency=1','--max-tasks-per-child=20'])
+        start('cve-worker',[py,'-m','celery','-A','app.tasks','worker','--hostname=cve@%h','--queues=cve','--loglevel=WARNING','--concurrency=4','--max-tasks-per-child=50'])
         start('maintenance',[py,'-m','celery','-A','app.tasks','worker','--hostname=maintenance@%h','--queues=maintenance','--loglevel=INFO','--concurrency=1','--max-tasks-per-child=20'])
         start('scheduler',[py,'-m','celery','-A','app.tasks','beat','--loglevel=WARNING','--schedule='+str(run/'celerybeat')])
+        frontend_env={k:v for k,v in env.items() if k not in ('NVD_API_KEY','VULNCHECK_API_TOKEN')}
         if development:
-            start('frontend',['node',str(root/'frontend/node_modules/next/dist/bin/next'),'dev','--hostname',values.get('FRONTEND_HOST','0.0.0.0'),'--port',values['FRONTEND_PORT']],root/'frontend',process_env={**env,'NEXT_DIST_DIR':'.next-dev'})
+            start('frontend',['node',str(root/'frontend/node_modules/next/dist/bin/next'),'dev','--hostname',values.get('FRONTEND_HOST','0.0.0.0'),'--port',values['FRONTEND_PORT']],root/'frontend',process_env={**frontend_env,'NEXT_DIST_DIR':'.next-dev'})
         else:
-            start('frontend',['node',str(server)],server.parent,process_env={**env,'NODE_ENV':'production','HOSTNAME':values.get('FRONTEND_HOST','0.0.0.0'),'PORT':values['FRONTEND_PORT']})
+            start('frontend',['node',str(server)],server.parent,process_env={**frontend_env,'NODE_ENV':'production','HOSTNAME':values.get('FRONTEND_HOST','0.0.0.0'),'PORT':values['FRONTEND_PORT']})
         wait_port(int(values['FRONTEND_PORT']))
         import httpx
         r=httpx.get('http://127.0.0.1:'+values['API_PORT']+'/health');r.raise_for_status()
@@ -306,8 +323,8 @@ def main():
         deadline=time.monotonic()+30
         while True:
             queues=celery.control.inspect(timeout=1).active_queues() or {}
-            if {'celery','ssl','maintenance'} <= {q['name'] for worker in queues.values() for q in worker}:break
-            if time.monotonic()>deadline:raise RuntimeError('Analysis and maintenance workers did not respond to readiness check')
+            if {'celery','ssl','cve','maintenance'} <= {q['name'] for worker in queues.values() for q in worker}:break
+            if time.monotonic()>deadline:raise RuntimeError('Analysis, CVE and maintenance workers did not respond to readiness check')
             time.sleep(1)
         for name,item in state.items():
             if name=='supervisor':continue
@@ -320,7 +337,7 @@ def main():
                     if address.get('scope')=='global':print('LAN: '+scheme+'://'+address['local']+':'+values['FRONTEND_PORT'])
         message('OK','Frontend proxy and analysis/maintenance queues responded')
         message('APP','Security Scan: '+scheme+'://localhost:'+values['FRONTEND_PORT'])
-        message('OK','Retention scheduler running: 7 days; daily sweep, hourly temporary cleanup, minute expiration checks')
+        message('OK','Retention scheduler running: packages 72 hours, reports 7 days; daily sweep, hourly temporary cleanup, minute expiration checks')
         message('STARTUP','Logs: .local/logs/ | Stop: npm stop')
         if not development:
             from production import prune_releases

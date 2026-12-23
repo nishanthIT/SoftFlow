@@ -62,6 +62,7 @@ export async function uploadFile(file:File,consent:boolean,signal:AbortSignal,pr
   if(previous){
     try{upload=await request<Upload>(`/api/uploads/${previous}`,{},signal)}catch(error){if(!(error instanceof UploadError)||error.status!==404)throw error;saved(key,null)}
   }
+  if(upload?.state==='EXPIRED'){saved(key,null);upload=undefined}
   if(!upload){
     upload=await request<Upload>('/api/uploads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({filename:file.name,size:file.size,external_consent:consent,software_identity:softwareIdentity})},signal);
     saved(key,upload.id);

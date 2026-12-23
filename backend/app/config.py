@@ -47,7 +47,8 @@ class Settings(BaseSettings):
     sandbox_artifact_max_bytes: int = Field(1024*1024*1024, ge=1024*1024, le=2147483648)
     nvd_api_url: str = 'https://services.nvd.nist.gov/rest/json/cves/2.0'
     nvd_cpe_api_url: str = 'https://services.nvd.nist.gov/rest/json/cpes/2.0'
-    nvd_api_key: str = ''
+    nvd_api_key: str = Field('', repr=False)
+    vulncheck_api_token: str = Field('', repr=False)
     osv_api_url: str = 'https://api.osv.dev/v1'
     github_advisories_url: str = 'https://api.github.com/advisories'
     github_advisories_token: str = ''

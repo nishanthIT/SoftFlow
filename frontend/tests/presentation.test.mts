@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {securityState, visibleEngines, hasAiResult} from '../src/lib/presentation.ts';
+import {securityState, visibleEngines, hasAiResult, probabilityPercent} from '../src/lib/presentation.ts';
 
 test('only three verdict states, including saved legacy values', () => {
   const cases = [
@@ -44,4 +44,11 @@ test('keep partial vulnerability findings and completed sources without failure 
   assert.ok(!JSON.stringify(projected).includes('offline-source'));
   assert.equal(projected[0].data.providers[0].provider, 'completed-source');
   assert.deepEqual(visibleEngines([{name: 'vulnerabilities', status: 'UNAVAILABLE', data: {status: 'PARTIAL', findings: []}}]), []);
+});
+
+test('EPSS displays a probability as a percentage, preserving zero and missing scores', () => {
+  assert.equal(probabilityPercent(0.12), '12%');
+  assert.equal(probabilityPercent(0.00001), '0.001%');
+  assert.equal(probabilityPercent(0), '0%');
+  assert.equal(probabilityPercent(null), 'Pending');
 });

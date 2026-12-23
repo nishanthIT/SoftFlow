@@ -15,6 +15,27 @@ import local
 import provision
 
 
+def test_postgres_uses_private_socket_after_reboot_without_touching_locks(tmp_path,monkeypatch):
+    monkeypatch.setattr(local,'run',tmp_path)
+    socket_lock=tmp_path/'.s.PGSQL.55432.lock'
+    assert local.postgres_socket_directory(55432)==tmp_path
+    socket_lock.write_text('3612\nold socket owner\n')
+    original=Path.read_text
+    boot=int(socket_lock.stat().st_ctime)+60
+    monkeypatch.setattr(Path,'read_text',lambda path: f'btime {boot}\n' if path==Path('/proc/stat') else original(path))
+    directory=local.postgres_socket_directory(55432)
+    assert directory==tmp_path/f'pg-{boot}'
+    assert directory.is_dir() and not directory.stat().st_mode & 0o077
+    assert local.postgres_socket_directory(55432)==directory
+    assert socket_lock.read_text()=='3612\nold socket owner\n'
+    assert local.postgres_socket_directory(55433)==tmp_path
+    directory.chmod(0o755)
+    with pytest.raises(RuntimeError,match='private local socket directory'):
+        local.postgres_socket_directory(55432)
+    boot-=120
+    assert local.postgres_socket_directory(55432)==tmp_path
+
+
 @pytest.fixture
 def manager(tmp_path,monkeypatch):
     clock=SimpleNamespace(at=0.0)

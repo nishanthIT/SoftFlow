@@ -132,7 +132,8 @@ def test_abandon_and_retention_remove_staging_but_preserve_active_job(environmen
         db.get(Job,result['analysis_id']).status='RUNNING'
     assert retention.cleanup(at)['failed']==0
     with environment() as db:
-        assert not db.get(Upload,old) and not db.get(Upload,done) and db.get(Upload,recent)
+        assert not db.get(Upload,old) and db.get(Upload,recent)
+        assert db.get(Upload,done).state=='COMPLETED'  # Durable receipt, no staged bytes
         assert db.get(Job,result['analysis_id']).status=='RUNNING'
         assert db.scalar(select(func.count()).select_from(UploadChunk))==1
     assert not list(storage.objects('uploads/'+old+'/')) and not list(storage.objects('uploads/'+done+'/'))

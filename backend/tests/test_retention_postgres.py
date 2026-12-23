@@ -68,7 +68,7 @@ def test_reanalysis_committed_before_cleanup_keeps_shared_upload(postgres):
     with postgres() as db:
         assert db.get(Job,new).status=='QUEUED'
         assert db.get(Job,identifier) is None
-    assert storage.get('samples/'+sha)==b'fixture'
+    assert storage.get('samples/'+sha)==sample.encode()[:7]
 
 
 def test_expiration_uses_utc_boundary_in_postgres(postgres):
@@ -101,4 +101,6 @@ def test_existing_database_migration_preserves_expiration_and_is_repeatable(post
         job=db.query(Job).one()
         assert retention.expires_at(job.created_at)==AT-timedelta(days=1)
         assert job.cleanup_retry_at is None
+        from app.models import Sample
+        assert db.get(Sample, 'old-sample').uploaded_at == job.created_at
     assert retention.cleanup(AT)['deleted']==1

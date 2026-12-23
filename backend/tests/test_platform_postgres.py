@@ -60,7 +60,7 @@ def test_auth_and_registry_migrations_preserve_legacy_rows_and_seed_once(postgre
         roots=list(db.scalars(select(User).where(User.is_superadmin.is_(True))))
         assert len(roots)==1 and not roots[0].must_change_password
         assert auth.verify_password('test-migration-only-password',roots[0].password_hash)
-        assert db.scalar(text('SELECT version_num FROM alembic_version'))=='0010'
+        assert db.scalar(text('SELECT version_num FROM alembic_version'))=='0014'
 
 
 def test_concurrent_imports_update_one_asset_with_complete_history(postgres):

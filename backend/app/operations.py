@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter,Query,HTTPException
 from sqlalchemy import select,func,or_
 from . import auth
-from .models import Ownership,OwnershipHistory,OwnershipRequest,Audit,now
+from .models import Ownership,OwnershipHistory,OwnershipRequest,Audit,now,CVEWork
 from .ownership import row_data,spreadsheet_response
 from .team_requests import visible_kinds
 
@@ -15,6 +15,8 @@ router=APIRouter(prefix='/api',tags=['Operations'])
 def dashboard():
     grants=set(auth.actor_context.get()['permissions']);kinds=visible_kinds();result={'ownership':{},'requests':None,'activity':[]}
     with auth.session_factory()() as db:
+        if 'scan.view' in grants:
+            result['remediated_cves'] = db.scalar(select(func.count()).select_from(CVEWork).where(CVEWork.remediated_at.is_not(None)))
         for kind in kinds:
             counts=dict(db.execute(select(Ownership.status,func.count()).where(Ownership.kind==kind,Ownership.deleted_at.is_(None)).group_by(Ownership.status)).all())
             total=sum(counts.values());confirmed=counts.get('Confirmed',0)

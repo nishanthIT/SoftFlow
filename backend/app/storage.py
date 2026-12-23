@@ -1,4 +1,6 @@
 import boto3
+import hashlib
+import stat
 import os
 import tempfile
 import fcntl
@@ -184,3 +186,44 @@ def put_file(key, filename, content_type='application/octet-stream'):
         with Path(filename).open('rb') as f:
             client().upload_fileobj(f,settings.storage_bucket,key,ExtraArgs={'ContentType':content_type},
                 Config=TransferConfig(multipart_chunksize=8*1024*1024,max_concurrency=2))
+
+
+def package_bytes(key, expected):
+    """Validate a database-owned key and count physical versions, excluding markers.
+
+    Return None on a missing object (e.g. a crash between unlink and commit).
+    Refuse links, replaced content and versions with a mismatched digest.
+    """
+    def verify(stream):
+        digest = hashlib.sha256()
+        while chunk := stream.read(1024 * 1024):
+            digest.update(chunk)
+        if key != 'samples/' + digest.hexdigest():
+            raise ValueError('Unexpected package contents')
+
+    if settings.storage_backend == 'filesystem':
+        try:
+            info = local_path(key).lstat()
+        except FileNotFoundError:
+            return None
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size != expected:
+            raise ValueError('Unexpected package file')
+        with local_path(key).open('rb') as source:
+            verify(source)
+        return info.st_size
+    total = None
+    bucket = client()
+    for page in bucket.get_paginator('list_object_versions').paginate(Bucket=settings.storage_bucket, Prefix=key):
+        for obj in page.get('Versions', []):
+            if obj['Key'] == key:
+                if obj['Size'] != expected:
+                    raise ValueError('Unexpected package version')
+                stream = bucket.get_object(Bucket=settings.storage_bucket, Key=key, VersionId=obj['VersionId'])['Body']
+                try:
+                    verify(stream)
+                finally:
+                    stream.close()
+                total = (total or 0) + obj['Size']
+        if total is None and any(o['Key'] == key for o in page.get('DeleteMarkers', [])):
+            total = 0
+    return total

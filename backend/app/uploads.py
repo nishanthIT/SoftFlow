@@ -1,5 +1,7 @@
 """Sequential resumable uploads with idempotent, checksummed chunk commits."""
 import hashlib
+import logging
+import errno
 from pathlib import Path
 from fastapi import HTTPException
 from sqlalchemy import select, func, delete
@@ -8,6 +10,14 @@ from .models import Upload, UploadChunk, Sample, Job, now
 from .config import settings
 from .lifecycle import storage_guard
 from . import storage, sample_io
+
+
+def storage_failure(stage, error, message):
+    # Provider exceptions, paths and filenames may contain private data.
+    logging.getLogger('sentinel.uploads').error(
+        'upload_storage_failed stage=%s backend=%s errno=%s error=%s',
+        stage, settings.storage_backend, errno.errorcode.get(error.errno, 'unknown'), type(error).__name__)
+    return HTTPException(507, message)
 
 
 def name(value):
@@ -20,7 +30,7 @@ def name(value):
 
 def view(row):
     return {'id':row.id,'filename':row.filename,'size':row.size,'received':row.received,
-            'state':row.state,'analysis_id':row.analysis_id,'chunk_bytes':settings.upload_chunk_bytes}
+            'state':row.state,'completed_at':row.completed_at,'analysis_id':row.analysis_id,'chunk_bytes':settings.upload_chunk_bytes}
 
 
 def create(session,filename,size,consent,software_identity=None):
@@ -34,7 +44,7 @@ def create(session,filename,size,consent,software_identity=None):
         try:
             storage.require_space(size)
             if settings.storage_backend=='filesystem':storage.require_space(size,directory=settings.local_storage_path)
-        except OSError:raise HTTPException(507,'Insufficient storage for this upload')
+        except OSError as error:raise storage_failure('start',error,'Insufficient storage for this upload') from None
         from .auth import actor_context
         actor=actor_context.get()
         row=Upload(filename=filename,size=size,consent=consent,software_identity=software_identity or {},user_id=actor['id'] if actor else None);db.add(row);db.flush()
@@ -67,13 +77,13 @@ def chunk(session,identifier,offset,data,sha256):
         try:
             if settings.storage_backend=='filesystem':storage.require_space(len(data),directory=settings.local_storage_path)
             storage.put(f'uploads/{identifier}/chunks/{offset}',data)
-        except OSError:raise HTTPException(507,'Upload storage is unavailable or full')
+        except OSError as error:raise storage_failure('chunk',error,'Upload storage is unavailable or full') from None
         db.add(UploadChunk(upload_id=identifier,offset=offset,size=len(data),sha256=digest))
         row.received+=len(data);row.updated_at=now()
         return view(row)
 
 
-def persist(db,path,filename,consent,software_identity=None):
+def persist(db,path,filename,consent,software_identity=None,upload=None):
     from .main import new_job
     sample_io.validate(path,filename);hashes=sample_io.hashes(path)
     sample=db.scalar(select(Sample).where(Sample.sha256==hashes['sha256']).with_for_update())
@@ -86,7 +96,18 @@ def persist(db,path,filename,consent,software_identity=None):
             sample=db.scalar(select(Sample).where(Sample.sha256==hashes['sha256']).with_for_update());duplicate=True
     storage.put_file('samples/'+hashes['sha256'],path)
     identifier=new_job(db,sample.id,consent,filename,software_identity)
-    return {'analysis_id':identifier,'sample_id':sample.id,'duplicate':duplicate,**hashes}
+    job=db.get(Job,identifier)
+    sample.uploaded_at=job.created_at
+    sample.binary_expired_at=None
+    if upload is None:  # Single-request uploads use the same durable receipt.
+        upload=Upload(user_id=job.user_id,filename=filename,size=sample.size,received=sample.size,
+                      consent=consent,software_identity=software_identity or {})
+        db.add(upload)
+    upload.state='COMPLETED'
+    upload.analysis_id=identifier
+    upload.completed_at=upload.updated_at=job.created_at
+    db.flush()
+    return {'analysis_id':identifier,'sample_id':sample.id,'upload_id':upload.id,'duplicate':duplicate,**hashes}
 
 
 def complete(session,identifier):
@@ -94,6 +115,7 @@ def complete(session,identifier):
         storage_guard(db,shared=True)
         row=db.scalar(select(Upload).where(Upload.id==identifier).with_for_update())
         if not row:raise HTTPException(404,'Upload expired or not found')
+        if row.state=='EXPIRED':raise HTTPException(410,'Upload expired. Upload the file again.')
         if row.state=='COMPLETED':return {'analysis_id':row.analysis_id}
         if row.received!=row.size:raise HTTPException(409,'Upload is incomplete')
         if row.state!='OPEN':raise HTTPException(409,'Upload cannot be finalized')
@@ -109,10 +131,9 @@ def complete(session,identifier):
                     out.write(data)
                 out.flush()
                 if out.tell()!=row.size:raise HTTPException(422,'Assembled upload size mismatch')
-                result=persist(db,path,row.filename,row.consent,row.software_identity)
+                result=persist(db,path,row.filename,row.consent,row.software_identity,upload=row)
         except ValueError as error:raise HTTPException(422,str(error))
-        except OSError:raise HTTPException(507,'Unable to finalize upload storage')
-        row.state='COMPLETED';row.analysis_id=result['analysis_id'];row.updated_at=now()
+        except OSError as error:raise storage_failure('complete',error,'Unable to finalize upload storage') from None
         # Keep chunks until commit succeeds. The hourly cleaner removes them,
         # preserving a safe retry after any file/database commit failure.
         return result
@@ -123,6 +144,6 @@ def abandon(session,identifier):
         storage_guard(db)
         row=db.scalar(select(Upload).where(Upload.id==identifier).with_for_update())
         if not row:return
-        if row.state=='COMPLETED':return
+        if row.state in ('COMPLETED','EXPIRED'):return
         storage.delete_prefix('uploads/'+identifier+'/')
         db.execute(delete(UploadChunk).where(UploadChunk.upload_id==identifier));db.delete(row)
