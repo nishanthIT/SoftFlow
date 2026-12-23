@@ -50,17 +50,26 @@ def test_auth_and_registry_migrations_preserve_legacy_rows_and_seed_once(postgre
     with engine.begin() as db:
         db.execute(text("INSERT INTO users (id,username,role) VALUES ('legacy','Historical analyst','admin')"))
         db.execute(text("INSERT INTO audit_logs (id,user_id,action,data,created_at) VALUES ('old','legacy','old.action','{}',CURRENT_TIMESTAMP)"))
+    command.upgrade(config,'0014')
+    with postgres.begin() as db:
+        db.add(models.GlobalCVE(id='CVE-2025-1000'))
+        db.flush()
+        db.execute(text("""INSERT INTO cve_work (cve_id,owner_id,owner_version,version,checks,workflow)
+            VALUES ('CVE-2025-1000','legacy',1,4,'{"Rapid7":"Not covered"}','Advisory sent')"""))
     command.upgrade(config,'head');command.upgrade(config,'head')
     monkeypatch.setattr(settings,'super_admin_username','test-superadmin');monkeypatch.setattr(settings,'super_admin_password','test-migration-only-password')
     with postgres.begin() as db:auth.seed(db)
     with postgres.begin() as db:auth.seed(db)
     with postgres() as db:
         legacy=db.get(User,'legacy');assert not legacy.active and not legacy.password_hash
+        work=db.get(models.CVEWork,'CVE-2025-1000')
+        assert (work.exposure,work.workflow,work.owner_id,work.version)==('Not assessed','Advisory sent','legacy',4)
+        assert work.checks=={'Rapid7':'Not covered'}
         assert db.get(Audit,'old').actor_name=='Historical analyst'
         roots=list(db.scalars(select(User).where(User.is_superadmin.is_(True))))
         assert len(roots)==1 and not roots[0].must_change_password
         assert auth.verify_password('test-migration-only-password',roots[0].password_hash)
-        assert db.scalar(text('SELECT version_num FROM alembic_version'))=='0014'
+        assert db.scalar(text('SELECT version_num FROM alembic_version'))=='0015'
 
 
 def test_concurrent_imports_update_one_asset_with_complete_history(postgres):

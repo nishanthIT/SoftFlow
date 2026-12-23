@@ -16,7 +16,7 @@ def dashboard():
     grants=set(auth.actor_context.get()['permissions']);kinds=visible_kinds();result={'ownership':{},'requests':None,'activity':[]}
     with auth.session_factory()() as db:
         if 'scan.view' in grants:
-            result['remediated_cves'] = db.scalar(select(func.count()).select_from(CVEWork).where(CVEWork.remediated_at.is_not(None)))
+            result['remediated_cves'] = db.scalar(select(func.count()).select_from(CVEWork).where(CVEWork.workflow == 'Remediated'))
         for kind in kinds:
             counts=dict(db.execute(select(Ownership.status,func.count()).where(Ownership.kind==kind,Ownership.deleted_at.is_(None)).group_by(Ownership.status)).all())
             total=sum(counts.values());confirmed=counts.get('Confirmed',0)

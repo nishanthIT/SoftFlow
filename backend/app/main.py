@@ -49,6 +49,8 @@ from .team_requests import router as requests_router
 app.include_router(requests_router)
 from .operations import router as operations_router
 app.include_router(operations_router)
+from .cve_overview import router as cve_overview_router
+app.include_router(cve_overview_router)
 
 @app.middleware('http')
 async def security(request,call_next):

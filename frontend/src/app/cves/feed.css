@@ -148,3 +148,10 @@ body:has(.cve-panel[open]) {overflow:hidden}
 .cve-assign .assignment-summary {margin:10px 0;font-variant-numeric:tabular-nums}
 .assignment-summary :is(td,th):not(:first-child) {text-align:right}
 .assignment-summary tr:last-child td {color:#efbc76}
+
+.cve-work .cve-exposure {display:grid;gap:10px;padding:16px 0;margin:18px 0;border-block:1px solid var(--border)}
+.cve-exposure textarea {resize:vertical;min-height:70px;padding:10px;background:#0c1218;color:var(--text);border:1px solid var(--border);border-radius:6px;font:13px/1.5 monospace;width:100%}
+.cve-exposure textarea:disabled {opacity:.9}
+.cve-exposure p,.cve-exposure strong {font-size:12px}
+.cve-exposure strong {color:#efbc76}
+.cve-body .cve-exposure p+p {margin:0}

@@ -1,6 +1,6 @@
 # Vulnerability Management workspace
 
-The local launcher (`npm start`) builds the UI, applies Alembic migrations and reloads affected services. For an independently managed installation, apply `python -m alembic upgrade head` from `backend/` using the application's environment. Deploy the matching frontend, API, maintenance worker and Beat configuration together. Migration `0012` adds internal CVE work and history, `0013` adds runbook blocks and confirmations, and `0014` adds binary expiry and backfills known timestamps. Existing packages can qualify on the first maintenance tick.
+The local launcher (`npm start`) builds the UI, applies Alembic migrations and reloads affected services. For an independently managed installation, apply `python -m alembic upgrade head` from `backend/` using the application's environment. Deploy the matching frontend, API, maintenance worker and Beat configuration together. Migration `0012` adds internal CVE work and history, `0013` adds runbook blocks and confirmations, and `0014` adds binary expiry and backfills known timestamps. Existing packages can qualify on the first maintenance tick. Migration `0015` adds the receipt index, exposure assessments and asset links. It defaults earlier records to **Not assessed**.
 
 ## Assign and follow up
 
@@ -9,6 +9,16 @@ The local launcher (`npm start`) builds the UI, applies Alembic migrations and r
 3. Balance across priorities or select one or more analysts per band. The feed includes P4 and Pending. An unmapped band has no proposed owner. When explicitly reassigning, this clears any existing owners in that band. Review the unassigned count and individual changes before confirming.
 4. Previews are private to their creator. The database stores every proposed owner and previous owner version, including for results beyond page one. Newly arriving CVEs wait for another batch. A changed owner or newly rejected CVE blocks the entire confirmation and the UI requests a new preview. Unconfirmed previews expire after 30 minutes. A repeated confirmation of a committed batch returns its original count. Assignment history keeps the actual changes.
 5. Use **My CVEs** to see your assignments. The assigned analyst with `scan.execute` or a manager can save partial results. The four checks are manual entries. No external queries or notifications are triggered. Changing workflow updates the event history. **Operations overview → Remediated CVEs** opens the current list. Reopening clears the current remediation timestamp while the event remains in history.
+
+## CVE overview
+
+Open **Operations overview → CVE overview** with both `dashboard.view` and `scan.view`. The dashboard uses the first time this workspace received each CVE (`global_cves.first_seen`). Refreshes, publication dates and subsequent edits leave that timestamp unchanged. The dashboard includes all received records, including rejected ones. The feed's default active view and assignment eligibility are unchanged.
+
+- **Today** starts at midnight in `WORKSPACE_TIMEZONE` (default `Asia/Kolkata`). Last 7 and 30 days include today. Pick a date within a specific week to see Monday through Sunday. A specific month or year uses the calendar period. Both ends of a custom range are inclusive.
+- Search the assignment directory, select **Assigned to me** or **Unassigned**, or click an analyst in the workload table. The roster retains current owners who are no longer eligible for new assignments. Each coverage row counts the same filtered CVEs once. A missing tool check belongs to **Not yet checked**.
+- Select **All time → Not yet remediated** for the backlog, including CVEs with no work record. Use **Tool check** in the list to narrow it further. Choosing a CVE opens the same detail panel as the feed. Closing the panel returns to the filtered list.
+- For **Internet-facing asset affected?**, choose **Yes** to record exposure immediately. Enter stable IDs or hostnames separated by commas or new lines. IDs are trimmed and compared case-insensitively. A Yes with no ID appears as **Asset details pending** and contributes only to the CVE count. Selecting **No** or **Not assessed** clears the current links on save. Changes keep the actor, timestamp and previous IDs in history.
+- **Unique internet-facing assets affected** opens one row per identified asset with its linked CVEs. Choose **Not yet remediated** there to limit the links to current outstanding work. Remediation preserves the assessment and links.
 
 ## New Joiner Runbook
 
@@ -77,7 +87,10 @@ docker compose logs --since 24h api maintenance minio
 
 ## Verification on 23 December 2026
 
-- The backend and launcher suites passed 454 tests, including clean and legacy PostgreSQL upgrades, overlapping confirmations, stale owners, saved checks after collection, remediation history and per-user runbook progress. Five opt-in large upload cases and one isolated PM2 case were skipped.
+- Migration `0015` preserved an existing analyst, workflow, work version and Rapid7 result in the PostgreSQL upgrade test. SQLite and PostgreSQL integration tests compared each filtered count and tool cell with its underlying list. Receipt tests covered an old CVE updated today, the Kolkata midnight boundary and a daylight saving transition.
+- The dashboard browser checks used a separate database. The analyst filter, stacked tool and workflow filters, shared assets X and Y, pending details, remediation, and mobile navigation passed. The all-time list was also checked with 452,955 synthetic CVEs, including a page change followed by a tool filter.
+- The managed local app reached `0015`. All services reported running and the frontend health endpoint returned HTTP 200. At verification the workspace had 452,957 CVEs, including 354 first received on 23 December in Asia/Kolkata. The feed remained active during the update.
+- The backend and launcher suites passed 460 tests, including clean and legacy PostgreSQL upgrades, overlapping confirmations, stale owners, saved checks after collection, remediation history and per-user runbook progress. Five opt-in large upload cases and one isolated PM2 case were skipped.
 - The browser test used a production build and disposable PostgreSQL database at 1440 px and 390 px. Two selected analysts received four CVEs each with the 3/2 and 1/2 band split. The mapped test selected rows on two pages, left P3 unassigned, forced a stale owner conflict and confirmed the refreshed proposal. Saved tool checks, dashboard navigation, runbook confirmation, reorder, edit and insertion passed. Frontend unit tests, type checking and production build passed.
 - Temporary package fixtures included 73-hour and 71-hour uploads. The dry run selected only the older eligible file. Repeating cleanup freed zero additional bytes and preserved assessment records. Tests also covered exact 72-hour expiry, shared content, a fresh upload after expiry, failed deletion, a crash after unlink, unclaimed objects, changed bytes, hard links and simulated S3 versions. Live S3/MinIO and authenticated company destinations remain unverified.
-- The local launcher reported revision 0014 and responsive services. The local dry run found zero eligible files, zero failures and no unclaimed objects. Two successive minute checks finished successfully.
+- At revision `0014` the local dry run found zero eligible files, zero failures and no unclaimed objects. Two successive minute checks finished successfully.

@@ -10,7 +10,8 @@ from .config import settings
 from .cve_data import CVE_ID, SOURCES, describe, insert, utc
 from .models import CVEPolicy, CVERecord, CVESync, EPSS, GlobalCVE as CVE
 from .provider_status import sanitize
-from .models import CVEWork, User
+from .models import CVEAsset, CVEWork, User
+from .cve_scope import Scope, scope_conditions
 from .cve_work import work_summary, work_detail, save_work, WorkUpdate
 
 router = APIRouter(prefix='/api/cves', tags=['Global CVE Feed'])
@@ -105,11 +106,11 @@ def query(thresholds):
             .outerjoin(User, User.id == CVEWork.owner_id))
 
 
-class Filters(auth.Input):
+class Filters(Scope):
     q: str = Field('', max_length=200)
     priority: Literal['P1', 'P2', 'P3', 'P4', 'Pending'] | None = None
     status: Literal['active', 'rejected', 'all'] = 'active'
-    sort: Literal['newest', 'priority'] = 'newest'
+    sort: Literal['newest', 'priority', 'received'] = 'newest'
     cvss_min: float | None = Field(None, ge=0, le=10)
     cvss_max: float | None = Field(None, ge=0, le=10)
     epss_min: float | None = Field(None, ge=0, le=100)
@@ -129,7 +130,7 @@ class FeedPage(Filters):
 
 
 def feed_conditions(f, rank):
-    conditions = []
+    conditions = scope_conditions(f)
     if f.status != 'all':
         conditions.append(CVE.rejected == (f.status == 'rejected'))
     if CVE_ID.fullmatch(f.q.strip().upper()):
@@ -158,7 +159,7 @@ def feed_conditions(f, rank):
     if f.mine:
         conditions.append(CVEWork.owner_id == auth.actor_context.get()['id'])
     if f.remediated:
-        conditions.append(CVEWork.remediated_at.is_not(None))
+        conditions.append(CVEWork.workflow == 'Remediated')
     return conditions
 
 
@@ -171,16 +172,24 @@ def listing(f: Annotated[FeedPage, Query()]):
         count = select(func.count()).select_from(CVE)
         if f.priority or f.pending_epss or f.epss_min is not None or f.epss_max is not None:
             count = count.outerjoin(EPSS, EPSS.cve_id == CVE.id)
-        if f.mine or f.remediated:
-            count = count.join(CVEWork, CVEWork.cve_id == CVE.id)
+        if f.mine or f.remediated or f.needs_work():
+            count = count.outerjoin(CVEWork, CVEWork.cve_id == CVE.id)
         total = db.scalar(count.where(*conditions))
         order = [func.substr(rank, 1, 2)] if f.sort == 'priority' else []
         if f.remediated:
             order.append(CVEWork.remediated_at.desc())
-        order.extend([CVE.published.desc().nulls_last(), CVE.id.desc()])
+        if f.sort == 'received':
+            order.extend([CVE.first_seen.desc(), CVE.id.desc()])
+        else:
+            order.extend([CVE.published.desc().nulls_last(), CVE.id.desc()])
         rows = db.execute(query(thresholds).options(defer(CVE.search)).where(*conditions).order_by(*order)
                           .offset((f.page - 1) * f.limit).limit(f.limit))
         items = [{**summary(*r[:3], thresholds), **work_summary(*r[3:])} for r in rows]
+        pending = {item['id'] for item in items if item['exposure'] == 'Yes'}
+        if pending:
+            pending.difference_update(db.scalars(select(CVEAsset.cve_id).where(CVEAsset.cve_id.in_(pending)).distinct()))
+        for item in items:
+            item['asset_details_pending'] = item['id'] in pending
         return dict(items=items, total=total, page=f.page, limit=f.limit)
 
 

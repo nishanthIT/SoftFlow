@@ -235,7 +235,8 @@ TERMINAL = {'COMPLETED','FAILED','TIMEOUT','UNAVAILABLE','SKIPPED'}
 class GlobalCVE(Base):
     """Compact projection. Keep evidence and daily scores off the list query's hot path."""
     __tablename__ = 'global_cves'
-    __table_args__ = (Index('ix_cve_publication', 'rejected', 'published', 'id'),)
+    __table_args__ = (Index('ix_cve_publication', 'rejected', 'published', 'id'),
+                      Index('ix_cve_received', 'first_seen', 'id'))
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     published: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -301,8 +302,16 @@ class CVEWork(Base):
     version: Mapped[int] = mapped_column(default=0)
     checks: Mapped[dict] = mapped_column(JSON, default=dict)
     workflow: Mapped[str] = mapped_column(String(32), default='Advisory not sent')
+    exposure: Mapped[str] = mapped_column(String(16), server_default='Not assessed')
     advisory_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     remediated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class CVEAsset(Base):
+    __tablename__ = 'cve_assets'
+    cve_id: Mapped[str] = mapped_column(ForeignKey('cve_work.cve_id', ondelete='CASCADE'), primary_key=True)
+    asset_key: Mapped[str] = mapped_column(String(512), primary_key=True, index=True)
+    identifier: Mapped[str] = mapped_column(String(253))
 
 
 class CVEChange(Base):

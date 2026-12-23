@@ -31,6 +31,8 @@ def route_permissions(path, method):
     if path == '/api/cves/policy' and method == 'PUT': return ['scan.view','settings.manage']
     if method == 'GET' and re.fullmatch(r'/api/cves(?:/sources|/CVE-[0-9]{4}-[0-9]{4,55})?',path): return ['scan.view']
     if path == '/api/dashboard': return ['dashboard.view']
+    if method == 'GET' and path in ('/api/dashboard/cves', '/api/dashboard/cves/assets'):
+        return ['dashboard.view', 'scan.view']
     if path == '/api/audit': return ['audit.view']
     if path == '/api/audit/export': return ['audit.view','audit.export']
     if path.startswith('/api/admin/users'):

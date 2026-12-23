@@ -1,10 +1,22 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Literal
 from pathlib import Path
-from pydantic import Field
+from pydantic import Field, field_validator
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parents[2] / '.env', extra='ignore')
+    workspace_timezone: str = 'Asia/Kolkata'
+
+    @field_validator('workspace_timezone')
+    @classmethod
+    def validate_workspace_timezone(cls, name):
+        try:
+            ZoneInfo(name)
+        except ZoneInfoNotFoundError as exc:
+            raise ValueError('Use an IANA time zone for WORKSPACE_TIMEZONE') from exc
+        return name
+
     super_admin_username: str = ''
     super_admin_password: str = Field('', repr=False)
     session_cookie_secure: bool = True
