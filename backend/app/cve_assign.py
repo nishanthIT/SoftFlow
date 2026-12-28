@@ -4,12 +4,13 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import Field
-from sqlalchemy import case, func, literal, or_, select, text
+from sqlalchemy import case, func, literal, or_, select, text, update
 from sqlalchemy.orm import aliased
 
 from . import auth
 from .cve_api import Filters, feed_conditions, policy, signal
 from .cve_data import insert, utc
+from .cve_scope import global_view, visibility
 from .models import (AssignmentBatch as Batch, AssignmentItem as Item, CVEWork as Work,
                      EPSS, GlobalCVE as CVE, User, now)
 
@@ -64,7 +65,7 @@ def candidates(db, body):
     band = case((rank == 'Pending', 'Pending'), else_=func.substr(rank, 1, 2))
     return (select(CVE.id, band.label('band'), Work.owner_id, func.coalesce(Work.owner_version, 0).label('revision'))
             .outerjoin(EPSS, EPSS.cve_id == CVE.id).outerjoin(Work, Work.cve_id == CVE.id)
-            .where(~CVE.rejected, *conditions).subquery())
+            .where(~CVE.rejected, *visibility(), *conditions).subquery())
 
 
 @router.post('/count')
@@ -116,16 +117,26 @@ def preview(body: Plan):
         for key, band, number in db.execute(groups):
             summary[key]['counts'][band] = number
             summary[key]['total'] += number
-        batch.changed = db.scalar(select(func.count()).select_from(Item).where(
-            Item.batch_id == batch.id, Item.owner_id.is_distinct_from(Item.previous_id)))
+        batch.changed = db.scalar(select(func.count()).select_from(Item).where(*changed_items(batch.id)))
         return dict(id=batch.id, rows=list(summary.values()), total=sum(r['total'] for r in summary.values()),
                     changed=batch.changed, expires_at=batch.created_at + PREVIEW_LIFETIME)
+
+
+def changed_items(identifier):
+    # Unmapped bands are skipped, never used to clear an existing owner.
+    return (Item.batch_id == identifier, Item.owner_id.is_not(None),
+            Item.owner_id.is_distinct_from(Item.previous_id))
 
 
 def own_batch(db, identifier, lock=False):
     batch = db.get(Batch, identifier, with_for_update=lock)
     if not batch or batch.actor_id != auth.actor_context.get()['id']:
         raise HTTPException(404, 'Preview unavailable. Create a new preview.')
+    if not global_view():
+        inaccessible = select(Item.cve_id).outerjoin(Work, Work.cve_id == Item.cve_id).where(
+            Item.batch_id == identifier, Work.owner_id.is_distinct_from(batch.actor_id)).limit(1)
+        if db.scalar(inaccessible):
+            raise HTTPException(404, 'Preview unavailable. Create a new preview.')
     if not batch.committed_at and utc(batch.created_at) + PREVIEW_LIFETIME <= now():
         raise HTTPException(409, 'This preview expired. Review a new preview before saving.')
     return batch
@@ -163,12 +174,23 @@ def confirm(identifier: str):
                     Item.owner_version != func.coalesce(Work.owner_version, 0))).limit(1))
         if conflict:
             raise HTTPException(409, f'Conflict on {conflict}. Ownership or status changed. No assignments saved.')
-        changes = select(Item.cve_id, Item.owner_id, Item.owner_version + 1, literal(1)).where(
-            Item.batch_id == identifier, Item.previous_id.is_distinct_from(Item.owner_id))
+        # Once committed the items are the history. Record the unchanged owner for
+        # skipped bands, including proposals created before the permission migration.
+        db.execute(update(Item).where(Item.batch_id == identifier, Item.owner_id.is_(None),
+                                      Item.previous_id.is_not(None)).values(owner_id=Item.previous_id))
+        changes = select(Item.cve_id, Item.owner_id, Item.owner_version + 1, literal(1)).where(*changed_items(identifier))
         stmt = insert(db, Work).from_select(['cve_id', 'owner_id', 'owner_version', 'version'], changes)
         db.execute(stmt.on_conflict_do_update(index_elements=['cve_id'], set_={
             'owner_id': stmt.excluded.owner_id, 'owner_version': stmt.excluded.owner_version,
             'version': Work.version + 1}))
         batch.committed_at = now()
+        events = select(Item.cve_id, Item.previous_id, Item.owner_id).where(*changed_items(identifier))
+        batch.changed = 0
+        for group in db.execute(events.execution_options(yield_per=500)).partitions():
+            for cve, previous, owner in group:
+                auth.audit(db, 'cves.assignment.changed', dict(batch_id=identifier, cve_id=cve,
+                           previous_assignee=previous, new_assignee=owner, timestamp=batch.committed_at.isoformat()))
+            batch.changed += len(group)
+            db.flush()
         auth.audit(db, 'cves.assigned', {'batch_id': identifier, 'changed': batch.changed})
         return dict(changed=batch.changed)

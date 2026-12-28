@@ -40,7 +40,7 @@ def seed(client, monkeypatch):
     with main.Session.begin() as db:
         db.add(User(id='n', username='Nishanth', active=True, must_change_password=False,
                     password_hash=auth.hash_password(PASSWORD),
-                    permission_overrides={'scan.view': True, 'scan.execute': True, 'dashboard.view': True}))
+                    permission_overrides={'scan.view': True, 'scan.execute': True, 'cves.view': True, 'dashboard.view': True}))
         for key, delta in [(A, 0), (B, 1), (C, 2), (NEW, 3), (OLD, -1), (EARLIER, -7*86400), (ARCHIVE, -30*86400)]:
             db.add(GlobalCVE(id=key, first_seen=START+timedelta(seconds=delta), rejected=key == ARCHIVE))
         db.flush()
@@ -95,8 +95,10 @@ def test_empty_check_values_and_missing_work_share_one_bucket(client, monkeypatc
 
 def check_drilldowns(client, monkeypatch):
     seed(client, monkeypatch)
-    patch(client, A, exposure='Yes', asset_ids=[' X ', 'Y', 'x'], checks={'MDVM Device': DETECTED, 'Rapid7': CLEAR})
-    patch(client, B, exposure='Yes', asset_ids=['X'], checks={'Rapid7': 'Not covered'}, workflow='Remediated')
+    with TestClient(main.app) as member:
+        assert login(member, 'Nishanth').is_success
+        patch(member, A, exposure='Yes', asset_ids=[' X ', 'Y', 'x'], checks={'MDVM Device': DETECTED, 'Rapid7': CLEAR})
+        patch(member, B, exposure='Yes', asset_ids=['X'], checks={'Rapid7': 'Not covered'}, workflow='Remediated')
     initial = read(client)['counts']
     assert (initial['exposed'], initial['assets']) == (2, 2)
     patch(client, C, exposure='Yes')
@@ -158,7 +160,7 @@ def test_exposure_history_and_permissions(client, monkeypatch):
         assert before['exposure_updated_by'] == 'Nishanth' and before['exposure_updated_at']
         with main.Session.begin() as db:
             save_records(db, 'cisa', {A: {'dateAdded': '2026-03-01'}})
-        patch(client, A, 2, workflow='Remediated')
+        patch(member, A, 2, workflow='Remediated')
         after = read(member, FEED+'/'+A)
         assert after['work_version'] == 3 and after['workflow'] == 'Remediated'
         for field in ('exposure', 'exposure_updated_at', 'exposure_updated_by', 'asset_ids'):
@@ -177,7 +179,7 @@ def test_exposure_history_and_permissions(client, monkeypatch):
         assert final['asset_ids'] == [] and final['exposure'] == 'No'
         assert final['history'][0]['changes']['Affected asset IDs'] == [['X', 'Y'], []]
         patch(member, A, 5, exposure='Not assessed')
-        for grant in ['scan.view', 'dashboard.view']:
+        for grant in ['cves.view', 'dashboard.view']:
             with main.Session.begin() as db:
                 db.get(User, 'n').permission_overrides = {grant: True}
             for path in [DASH, DASH+'/assets']:

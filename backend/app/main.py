@@ -47,7 +47,7 @@ from .ownership import router as ownership_router
 app.include_router(ownership_router)
 from .team_requests import router as requests_router
 app.include_router(requests_router)
-from .operations import router as operations_router
+from .operations import audit_query, router as operations_router
 app.include_router(operations_router)
 from .cve_overview import router as cve_overview_router
 app.include_router(cve_overview_router)
@@ -338,4 +338,4 @@ def raw_report(id:str,engine_name:str):
 @app.get('/api/admin')
 def admin():
     with Session() as db:
-        return {'users':[auth.public_user(db,u,True) for u in db.scalars(select(User))], 'jobs':[serialize(j) for j in db.scalars(select(Job).order_by(Job.created_at.desc()).limit(100))], 'audit_logs':[serialize(a) for a in db.scalars(select(Audit).order_by(Audit.created_at.desc()).limit(100))]}
+        return {'users':[auth.public_user(db,u,True) for u in db.scalars(select(User))], 'jobs':[serialize(j) for j in db.scalars(select(Job).order_by(Job.created_at.desc()).limit(100))], 'audit_logs':[serialize(a) for a in db.scalars(audit_query().order_by(Audit.created_at.desc()).limit(100))]}

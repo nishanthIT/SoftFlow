@@ -1,0 +1,109 @@
+Implement two changes to the existing Global CVE Feed
+
+Work in the existing application. Inspect the current Roles & Permissions settings, Global CVE Feed, CVE detail page, assignment logic, assessment fields and export utilities first. Implement both changes end to end using the existing architecture and UI conventions. Preserve existing records, assignments and feed ingestion. Keep unrelated features unchanged.
+
+Read both attachments before implementing the exports.
+
+- "Vulnerability_Advisory Template 2.docx" is the master for the PDF layout.
+- "CVE-2026-126983_Vulnerability_Template.xlsx" is the example for the level of detail and presentation inside the email table. The email template below defines the exact wording, field labels and order.
+
+The files describe different example CVEs. Use the selected CVE for every generated value. Never mix the examples or use their values as defaults.
+
+1. Global CVE Feed permissions and assignment
+
+In Roles & Permissions, add a Global CVE Feed group with exactly two configurable permissions. Follow the project's existing naming convention.
+
+- View allows a role to browse the Global CVE Feed and open CVE details within its existing organizational scope.
+- Assign allows a role to assign or reassign a CVE it can already access to one eligible, active user. Replace the current Super Admin-only restriction. Assign alone must never grant global visibility.
+
+Keep View and Assign enabled for Super Admin by default. Preserve other roles' existing read access. Grant assignment rights to additional roles only when configured. Do not hard-code role names in the authorization logic.
+
+Add "My Assigned CVEs" so security analysts can open their own current assignments even without global View. Derive this list from the signed-in user's ID. Show the current assignee in both the list and the detail page. Only users with Assign should see the Assign or Reassign action.
+
+Only the current assignee may change the existing assessment fields, including whether the CVE is present or applicable in our environment. Keep the existing status options. Do not add an Edit permission. An unassigned CVE is read-only until assigned. Neither Assign nor Super Admin status overrides ownership. To let someone else edit, an authorized user must reassign the CVE first.
+
+Enforce these rules on the server and in the UI, including direct requests, list results, searches, counts and exports. Keep assignment changes separate from assessment updates. Check the current assignee at save time so an old browser tab cannot submit changes after reassignment. Retain the assessment on reassignment. Log the CVE, acting user, previous assignee, new assignee and timestamp through the existing audit mechanism.
+
+2. Email and PDF advisory on the CVE detail page
+
+Add an expandable "Security Advisory" section to the existing details page. Put "Copy Email", "Download Email (.txt)" and "Download Advisory (.pdf)" at the top. Show the subject separately with a "Copy Subject" control. Allow users to copy and download for CVEs they may open, subject to any existing export restrictions. Do not introduce a separate Download permission.
+
+The analyst reviews the draft, attaches the advisory and affected assets list, and sends the email to the appropriate owner manually. Do not send automatically or add a mail service. Keep the attachment reminder and SOP link in the analyst's preview and TXT template at the indicated position. Exclude that internal instruction from the recipient-facing clipboard copy.
+
+EMAIL TEMPLATE
+
+Preserve the following wording, capitalization, paragraph order, bullet and sign-off. Replace double-braced values with current data. The template title and "Sub Name:" label identify the draft and subject. The subject itself begins with "Security Advisory:". The email body begins with "Hi Team,".
+
+--- BEGIN TEMPLATE ---
+1. Security Advisory
+
+Sub Name: Security Advisory: {{Vulnerability Name}} ({{CVE-ID}})
+
+Hi Team,
+
+We have identified {{CVE-ID}}, a {{Vulnerability Type}} vulnerability affecting {{Product/Application Name}}. This vulnerability may allow an attacker to have a brief impact and potentially compromise the affected system.
+
+Please find the affected assets/domains and the detailed vulnerability report attached for your reference.
+
+<Attach Advisory report and Affected assets list> FYR: [Advisory_SOP.docx](https://ramboll-my.sharepoint.com/:w:/r/personal/ext-dhanalakshmi_pasupuleti_ramboll_com/_layouts/15/Doc.aspx?sourcedoc=%7B6C87686C-7D2B-43D3-B29C-406E080D9882%7D&file=Advisory_SOP.docx&action=default&mobileredirect=true)
+
+Vulnerability Details
+
+Field | Details
+CVE ID | {{CVE-ID}}
+Vulnerability Name | {{Vulnerability Name}}
+CVSS Score & Severity | {{CVSS score and severity}}
+Vulnerability Summary | {{Brief description of the vulnerability}}
+Attack Vector | {{Attack vector, authentication requirement and user interaction requirement}}
+Affected Products / Versions | {{Products and affected version ranges}}
+Fixed Versions | {{Patched versions by product}}
+Exploited in the Wild | {{Exploitation status and supporting evidence}}
+Patch Availability | {{Patch status by product}}
+Patch / Mitigation | {{Patched version details and recommended remediation or workaround}}
+References | {{Source names and reference links}}
+
+Kindly review the attached report and verify whether any of your applications, servers, or services are using the affected product versions.
+
+If affected, please:
+
+- Upgrade to {{Fixed Version}} or the latest vendor-supported release.
+
+Note: If this asset/application is not under your scope, kindly help us identify the appropriate owner or support team for further follow-up.
+
+{{EASM domain sentence}}
+
+Thanks & Regards,
+{{Your Name}}
+--- END TEMPLATE ---
+
+EMAIL RULES
+
+- Treat "have a brief impact" as the impact placeholder. Replace it with a short, verified verb phrase that fits after "allow an attacker to". Preserve the rest of the sentence. If the impact is unknown, flag it for analyst review and do not invent an outcome.
+- For EASM Domain Advisories only, insert this exact sentence before the sign-off, without quotation marks. For other advisories omit the entire line and extra blank space.
+  Asset owners have been included in BCC for necessary action and remediation tracking.
+- Use the application's advisory type to determine EASM. If none exists, provide an EASM Domain Advisory checkbox in the draft, off by default. Remind the analyst to confirm BCC recipients before sending an EASM draft.
+- Resolve "Your Name" at preview, copy and download time from the signed-in user's display name, falling back to their username. Never substitute the assignee's name merely because they own the CVE.
+- In the preview and rich clipboard content, bold the CVE ID and product in the opening paragraph, the Vulnerability Details heading and the column headers. Use a real two-column HTML table with thin borders, wrapped text, top-aligned cells, a narrow Field column and a wider Details column. Use the workbook's A4:B12 as the content guide. Keep all 11 rows above, including the ones the workbook combines or omits. Do not paste a screenshot or attach the workbook in place of the table.
+- Include relevant vendor-specific scores, affected ranges, fixed releases, evidence, numbered remediation steps and clickable references when available. Keep the summary concise. Preserve multiple products and separate patch statuses. Never turn a missing exploitation or patch status into "No". Use "Unknown" when evidence is missing and "Partial" when appropriate. If a fixed version is unavailable, use verified vendor guidance in the action bullet without inventing a release.
+- Copy Email copies the recipient-facing body with both HTML and plain-text clipboard formats. Preserve the table when pasted into a rich-text email client. Provide plain-text fallback and clear success or failure feedback. Never copy UI labels, internal instructions or template markers into the recipient's message.
+- Download Email creates {{CVE-ID}}_Security_Advisory.txt in UTF-8. Preserve the complete draft above, including the title, Sub Name line and attachment reminder with the full SOP URL. Exclude the BEGIN and END markers. Represent the two columns as "Field | Details" with aligned continuation lines and full URLs. Plain text cannot retain bold styling, colors or HTML borders.
+
+PDF ADVISORY
+
+Generate {{CVE-ID}}_Vulnerability_Advisory.pdf from a populated copy of the supplied Word template. Leave the original intact. Prefer filling the styled DOCX and converting it to PDF with a renderer supported by the deployment environment. If direct conversion is unavailable, reproduce that layout faithfully and verify it against the original.
+
+- Match the Letter portrait page, margins, typography, navy and blue title bands, severity and exploitation banners, confidentiality markings, headers, footers, spacing, shading, table widths, borders, lists and links.
+- Preserve all five tables and the original headings and numbering exactly, including the gaps. Keep "1  EXECUTIVE SUMMARY", "2  TECHNICAL DETAILS", "4  REMEDIATION PLAN" and "6  REFERENCE". Retain the subsections, version matrix, timeline, workarounds, related product vulnerabilities and key references. Use a high-level defensive explanation of impact and prerequisites in the technical narrative.
+- Replace all example-specific text, including product names in headings, header and footer content, advisory identifiers, dates, severity, CVSS, EPSS, KEV status, version ranges, remediation, related CVEs and hyperlink targets. Show a positive exploitation warning only when supported. Keep planned dates distinct from completed actions.
+- Use one consistent data snapshot for the email and PDF. Use the application's existing trusted records and vendor references. Mark unavailable facts as "Unknown" or "Not available". Never invent values or retain sample content. Allow long content to flow across pages without clipping or overlap.
+
+ACCEPTANCE CHECKS
+
+1. A non-admin with View and Assign can assign a CVE to Analyst A. A viewer without Assign can read and export it but cannot assign it or change another person's assessment.
+2. Analyst A without global View sees the CVE in My Assigned CVEs, can update it and cannot open unrelated records. An unassigned CVE cannot be assessed, even by Super Admin.
+3. After reassignment to Analyst B, the existing assessment remains, B can edit and A's stale save is rejected. A loses access unless independently authorized to view the CVE.
+4. Verify the UI and server enforce the same rules after role changes. Verify that the preview and both downloads require access to the selected CVE.
+5. Test standard and EASM drafts, two different signed-in users, all 11 rows, HTML paste, plain-text copy, UTF-8 TXT, unknown data, multiple products and partial patch availability.
+6. Render a PDF for a CVE different from both examples. Compare every page against the Word layout and check the header, footer, links, numbering and absence of sample data. Confirm the subject, email, PDF and filenames refer to the same CVE.
+
+Implement the changes, run the relevant tests and build, then report the changed files, permission defaults, migrations or runtime dependencies, test results and any remaining formatting differences. Clearly identify checks you could not perform.

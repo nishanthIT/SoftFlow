@@ -6,7 +6,8 @@ export function routePermissions(path:string):string[]|null{
   if(path.startsWith('/ownership/domains'))return ['domains.view'];
   if(path.startsWith('/requests'))return ['requests.view'];
   if(/^\/analysis\/[^/]+\/report$/.test(path))return ['scan.view','scan.export'];
-  if(path==='/cves')return ['scan.view'];
+  if(path==='/cves')return ['cves.view'];
+  if(path==='/cves/mine')return [];
   if(path.startsWith('/security-scan')||path.startsWith('/samples')||path.startsWith('/analysis'))return ['scan.view'];
   if(path==='/upload')return ['scan.view','scan.create','scan.execute'];
   if(path==='/ssl-checker')return ['ssl.view'];
@@ -18,4 +19,4 @@ export function routePermissions(path:string):string[]|null{
 }
 export const allowed=(user:Principal|null|undefined,permissions:string[]|null)=>!!user&&permissions!==null&&permissions.every(p=>user.permissions.includes(p));
 
-export function landingPath(user:Principal){return ['/','/ownership/machines','/ownership/domains','/requests','/security-scan','/ssl-checker','/admin','/roles','/audit','/notifications'].find(path=>allowed(user,routePermissions(path)))||'/notifications'}
+export function landingPath(user:Principal){return ['/','/ownership/machines','/ownership/domains','/requests','/security-scan','/ssl-checker','/admin','/roles','/audit','/cves','/notifications'].find(path=>allowed(user,routePermissions(path)))||'/notifications'}

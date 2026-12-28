@@ -353,6 +353,9 @@ def test_auth_and_policy_permissions(client):
         actor = db.scalar(select(User).where(User.username == 'fixture-admin'))
         actor.is_superadmin = False
         actor.permission_overrides = {'scan.view': True}
+    assert client.get('/api/cves').status_code == 403
+    with main.Session.begin() as db:
+        db.get(User, actor.id).permission_overrides = {'cves.view': True}
     assert client.get('/api/cves').status_code == 200
     assert client.put('/api/cves/policy', json={'epss_percent': 1}).status_code == 403
     client.cookies.clear()

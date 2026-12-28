@@ -6,6 +6,7 @@ MODULES = {
     'machines': ('Machine ownership', ['view','create','edit','delete','import','export','manage']),
     'domains': ('Domain ownership', ['view','create','edit','delete','import','export','manage']),
     'requests': ('Ask the Team', ['view','create','edit','delete','manage']),
+    'cves': ('Global CVE Feed', ['view', 'assign']),
     'scan': ('Security Scan', ['view','create','execute','export','manage']),
     'ssl': ('SSL Analysis', ['view','create','execute','export']),
     'settings': ('Integrations and rules', ['view','manage']),
@@ -25,14 +26,16 @@ def route_permissions(path, method):
     if re.fullmatch(r'/api/notifications(?:/[^/]+/read)?',path): return []
     if ((method == 'GET' and re.fullmatch(r'/api/cves/assignments/(analysts|[^/]+/items)', path))
             or (method == 'POST' and re.fullmatch(r'/api/cves/assignments/(count|preview|[^/]+/confirm)', path))):
-        return ['scan.view', 'scan.manage']
+        return ['cves.assign']  # Each candidate must also be visible to this actor.
     if method == 'PATCH' and re.fullmatch(r'/api/cves/CVE-[0-9]{4}-[0-9]{4,55}/work', path):
-        return ['scan.view']  # Owner and action permissions checked under row lock.
-    if path == '/api/cves/policy' and method == 'PUT': return ['scan.view','settings.manage']
-    if method == 'GET' and re.fullmatch(r'/api/cves(?:/sources|/CVE-[0-9]{4}-[0-9]{4,55})?',path): return ['scan.view']
+        return []  # Current owner only, under row lock.
+    if path == '/api/cves/policy' and method == 'PUT': return ['cves.view','settings.manage']
+    if path == '/api/cves/sources' and method == 'GET': return ['cves.view']
+    if method == 'GET' and re.fullmatch(r'/api/cves(?:/CVE-[0-9]{4}-[0-9]{4,55}(?:/advisory(?:\.txt|\.pdf)?)?)?',path):
+        return []  # View or current assignment, checked in the SQL query.
     if path == '/api/dashboard': return ['dashboard.view']
     if method == 'GET' and path in ('/api/dashboard/cves', '/api/dashboard/cves/assets'):
-        return ['dashboard.view', 'scan.view']
+        return ['dashboard.view', 'cves.view']
     if path == '/api/audit': return ['audit.view']
     if path == '/api/audit/export': return ['audit.view','audit.export']
     if path.startswith('/api/admin/users'):

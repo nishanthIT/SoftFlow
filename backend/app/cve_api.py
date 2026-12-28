@@ -1,7 +1,7 @@
 """Authenticated global feed. Priority is computed from the current shared policy."""
 from datetime import date, datetime, time, timezone
 from typing import Annotated, Literal
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import defer
@@ -11,8 +11,11 @@ from .cve_data import CVE_ID, SOURCES, describe, insert, utc
 from .models import CVEPolicy, CVERecord, CVESync, EPSS, GlobalCVE as CVE
 from .provider_status import sanitize
 from .models import CVEAsset, CVEWork, User
-from .cve_scope import Scope, scope_conditions
+from .cve_scope import Scope, scope_conditions, visibility
 from .cve_work import work_summary, work_detail, save_work, WorkUpdate
+from .cve_advisory import snapshot
+from .cve_email import email
+from .cve_pdf import render
 
 router = APIRouter(prefix='/api/cves', tags=['Global CVE Feed'])
 
@@ -165,6 +168,8 @@ def feed_conditions(f, rank):
 
 @router.get('')
 def listing(f: Annotated[FeedPage, Query()]):
+    if not f.mine:
+        auth.require('cves.view')
     with auth.session_factory()() as db:
         thresholds = policy(db)
         rank = signal(thresholds)
@@ -202,7 +207,7 @@ def update_work(identifier: str, body: WorkUpdate):
 def detail(identifier: str):
     with auth.session_factory()() as db:
         thresholds = policy(db)
-        result = db.execute(query(thresholds).where(CVE.id == identifier)).one_or_none()
+        result = db.execute(query(thresholds).where(CVE.id == identifier, *visibility())).one_or_none()
         if not result:
             raise HTTPException(404, 'CVE not found')
         records = {record.source: record for record in db.scalars(
@@ -231,3 +236,32 @@ def detail(identifier: str):
                              **work_detail(db, identifier, result[3]), **details, sources=sources, kev=kev,
                              percentile=score.percentile if score else None,
                              score_date=score.score_date if score else None))
+
+
+def advisory_snapshot(identifier, revision):
+    with auth.session_factory()() as db:
+        advisory = snapshot(db, identifier)
+    if revision and revision != advisory.revision:
+        raise HTTPException(409, 'Advisory data changed. Review the refreshed draft and try again.')
+    return advisory
+
+
+@router.get('/{identifier}/advisory')
+def advisory_preview(identifier: str, easm: bool = False, revision: str = ''):
+    draft = email(advisory_snapshot(identifier, revision), easm)
+    draft.pop('draft')
+    return draft
+
+
+@router.get('/{identifier}/advisory.txt')
+def advisory_email(identifier: str, easm: bool = False, revision: str = ''):
+    draft = email(advisory_snapshot(identifier, revision), easm)
+    return Response(draft['draft'], media_type='text/plain; charset=utf-8',
+                    headers={'Content-Disposition': f'attachment; filename="{identifier}_Security_Advisory.txt"'})
+
+
+@router.get('/{identifier}/advisory.pdf')
+def advisory_pdf(identifier: str, revision: str = ''):
+    data = render(advisory_snapshot(identifier, revision))
+    return Response(data, media_type='application/pdf',
+                    headers={'Content-Disposition': f'attachment; filename="{identifier}_Vulnerability_Advisory.pdf"'})

@@ -31,7 +31,7 @@ EXE, MSI and BAT upload, static analysis, YARA, configured reputation services, 
 
 [Assignment, onboarding and upload operations](docs/vm-workspace.md) covers the availability wizard, personal runbook, dashboard drill-down, storage lookup and read-only expiry preview.
 
-Open **Global CVE Feed** at `/cves` with `scan.view`. The feed covers public disclosures across all products and years, including unscored CVEs. It runs independently of sample analysis and inventory matches. **Triage policy** requires `settings.manage` to save changes. **Sources** shows sync times, missing credentials, retries and import progress.
+Open **Global CVE Feed** at `/cves` with `cves.view`. **My Assigned CVEs** at `/cves/mine` is available to signed-in users. Only the current assignee can save assessments. Grant `cves.assign` to delegate assignment. Open a CVE and expand **Security Advisory** to review and copy the draft or download the TXT and PDF. PDF generation requires LibreOffice Writer. The feed covers public disclosures across all products and years, including unscored CVEs. It runs independently of sample analysis and inventory matches. **Triage policy** requires `settings.manage` to save changes. **Sources** shows sync times, missing credentials, retries and import progress.
 
 Add the optional server variables `NVD_API_KEY` and `VULNCHECK_API_TOKEN` to the ignored root `.env`. Leave missing values blank. Git, PostgreSQL and Redis are required locally. From the project root, start the application, then optionally trigger the import immediately in another terminal.
 

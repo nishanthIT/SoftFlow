@@ -155,3 +155,19 @@ body:has(.cve-panel[open]) {overflow:hidden}
 .cve-exposure p,.cve-exposure strong {font-size:12px}
 .cve-exposure strong {color:#efbc76}
 .cve-body .cve-exposure p+p {margin:0}
+
+.cve-single {min-width:0;max-width:100%}
+.cve-single .cve-line {margin:0}
+.cve-single select {min-width:0;max-width:100%;background:#0d1218;border:1px solid var(--border);border-radius:6px;padding:7px 10px}
+.cve-advisory {scroll-margin-top:80px}
+.cve-body .cve-advisory summary {font-size:15px;font-weight:600;margin:0;color:var(--mint)}
+.cve-advisory .cve-actions,.cve-easm,.cve-advisory .cve-line {display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}
+.cve-advisory [role=status] {color:var(--mint)}
+.cve-easm input {accent-color:var(--mint)}
+.cve-email {background:#fff;color:#1a2833;border-radius:7px;padding:6px 16px;margin-top:12px;line-height:1.5;overflow-wrap:anywhere}
+.cve-email :is(table,th,td) {min-width:0;background:white;color:inherit;font-size:inherit;text-transform:none;letter-spacing:normal}
+.cve-email a {text-decoration:underline}
+@media(max-width:600px) {
+  .cve-email {padding:4px 8px;font-size:12px}
+  .cve-email :is(th,td) {padding:4px!important}
+}

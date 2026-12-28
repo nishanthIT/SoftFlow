@@ -52,6 +52,11 @@ def test_auth_and_registry_migrations_preserve_legacy_rows_and_seed_once(postgre
         db.execute(text("INSERT INTO audit_logs (id,user_id,action,data,created_at) VALUES ('old','legacy','old.action','{}',CURRENT_TIMESTAMP)"))
     command.upgrade(config,'0014')
     with postgres.begin() as db:
+        db.add(models.Role(id='reader', name='Reader', permissions=['scan.view']))
+        db.flush()
+        user=db.get(User,'legacy')
+        user.role_id='reader'
+        user.permission_overrides={'scan.view':False,'dashboard.view':True}
         db.add(models.GlobalCVE(id='CVE-2025-1000'))
         db.flush()
         db.execute(text("""INSERT INTO cve_work (cve_id,owner_id,owner_version,version,checks,workflow)
@@ -62,6 +67,9 @@ def test_auth_and_registry_migrations_preserve_legacy_rows_and_seed_once(postgre
     with postgres.begin() as db:auth.seed(db)
     with postgres() as db:
         legacy=db.get(User,'legacy');assert not legacy.active and not legacy.password_hash
+        assert db.get(models.Role,'reader').permissions==['cves.view','scan.view']
+        assert legacy.permission_overrides=={'scan.view':False,'cves.view':False,'dashboard.view':True}
+        assert auth.permissions(db,legacy)==['dashboard.view']
         work=db.get(models.CVEWork,'CVE-2025-1000')
         assert (work.exposure,work.workflow,work.owner_id,work.version)==('Not assessed','Advisory sent','legacy',4)
         assert work.checks=={'Rapid7':'Not covered'}
@@ -69,7 +77,7 @@ def test_auth_and_registry_migrations_preserve_legacy_rows_and_seed_once(postgre
         roots=list(db.scalars(select(User).where(User.is_superadmin.is_(True))))
         assert len(roots)==1 and not roots[0].must_change_password
         assert auth.verify_password('test-migration-only-password',roots[0].password_hash)
-        assert db.scalar(text('SELECT version_num FROM alembic_version'))=='0015'
+        assert db.scalar(text('SELECT version_num FROM alembic_version'))=='0016'
 
 
 def test_concurrent_imports_update_one_asset_with_complete_history(postgres):

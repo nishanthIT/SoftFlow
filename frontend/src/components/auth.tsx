@@ -13,14 +13,14 @@ const AuthContext=createContext<{user:Principal|null;can:(permission:string)=>bo
 export const useAuth=()=>useContext(AuthContext);
 export function Can({permission,children}:{permission:string;children:React.ReactNode}){return useAuth().can(permission)?<>{children}</>:null}
 export function AuthBoundary({children}:{children:React.ReactNode}){
- const path=usePathname();const q=useQuery({queryKey:['session'],queryFn:()=>api<{user:Principal}>('/api/auth/session'),retry:false,refetchInterval:60000,enabled:path!=='/login'});
+ const path=usePathname();const q=useQuery({queryKey:['session'],queryFn:()=>api<{user:Principal}>('/api/auth/session'),retry:false,refetchInterval:path.startsWith('/cves')?15000:60000,refetchOnWindowFocus:path.startsWith('/cves')||path==='/',enabled:path!=='/login'});
  if(path==='/login')return <>{children}</>;
  if(q.isPending)return <Loading/>;
  if(q.isError||!q.data)return <LoginPage/>;
  const user=q.data.user;
  if(user.must_change_password&&path!=='/change-password')return <AuthContext.Provider value={{user,can:()=>false}}><PasswordPage/></AuthContext.Provider>;
  const can=(permission:string)=>user.permissions.includes(permission);
- return <AuthContext.Provider value={{user,can}}>{allowed(user,routePermissions(path))?children:<div className="auth-page"><h1>Access restricted</h1><p>Your account does not have permission to view this module.</p><a href="/notifications">Open notifications</a><Logout/></div>}</AuthContext.Provider>;
+ return <AuthContext.Provider value={{user,can}}>{allowed(user,routePermissions(path))?children:<div className="auth-page"><h1>Access restricted</h1><p>Your account does not have permission to view this module.</p>{path==='/cves'?<Link href="/cves/mine">My Assigned CVEs</Link>:<a href="/notifications">Open notifications</a>}<Logout/></div>}</AuthContext.Provider>;
 }
 export function LoginPage(){
  const [username,setUsername]=useState(''),[password,setPassword]=useState(''),[error,setError]=useState<Error|null>(null),[busy,setBusy]=useState(false);

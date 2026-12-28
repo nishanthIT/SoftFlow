@@ -14,6 +14,15 @@ from .models import CVEWork as Work, GlobalCVE as CVE
 UNCHECKED = 'Not yet checked'
 
 
+def global_view():
+    return 'cves.view' in auth.actor_context.get()['permissions']
+
+
+def visibility():
+    """The feed is workspace-wide. Without View, ownership is the only grant."""
+    return [] if global_view() else [Work.owner_id == auth.actor_context.get()['id']]
+
+
 class Scope(auth.Input):
     received_from: date | None = None
     received_to: date | None = None

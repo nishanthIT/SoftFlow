@@ -15,7 +15,7 @@ router=APIRouter(prefix='/api',tags=['Operations'])
 def dashboard():
     grants=set(auth.actor_context.get()['permissions']);kinds=visible_kinds();result={'ownership':{},'requests':None,'activity':[]}
     with auth.session_factory()() as db:
-        if 'scan.view' in grants:
+        if 'cves.view' in grants:
             result['remediated_cves'] = db.scalar(select(func.count()).select_from(CVEWork).where(CVEWork.workflow == 'Remediated'))
         for kind in kinds:
             counts=dict(db.execute(select(Ownership.status,func.count()).where(Ownership.kind==kind,Ownership.deleted_at.is_(None)).group_by(Ownership.status)).all())
@@ -36,6 +36,11 @@ def dashboard():
 
 def audit_query(q='',action='',actor='',after=None,before=None):
     query=select(Audit)
+    if 'cves.view' not in auth.actor_context.get()['permissions']:
+        # CVE assessments, batch counts and denied paths can disclose records.
+        owned = select(CVEWork.cve_id).where(CVEWork.owner_id == auth.actor_context.get()['id'])
+        query = query.where(or_(~Audit.action.startswith('cves.'), Audit.data['cve_id'].as_string().in_(owned)),
+                            ~func.coalesce(Audit.data['path'].as_string(), '').startswith('/api/cves'))
     if q:query=query.where(or_(Audit.action.contains(q[:100],autoescape=True),Audit.actor_name.contains(q[:128],autoescape=True)))
     if action:query=query.where(Audit.action.contains(action[:100],autoescape=True))
     if actor:query=query.where(Audit.actor_name.contains(actor[:128],autoescape=True))

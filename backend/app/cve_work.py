@@ -7,8 +7,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import aliased
 
 from . import auth
-from .cve_data import insert, utc
-from .models import AssignmentBatch as Batch, AssignmentItem as Item, CVEAsset, CVEChange, CVEWork, GlobalCVE, User, now
+from .cve_data import utc
+from .models import AssignmentBatch as Batch, AssignmentItem as Item, CVEAsset, CVEChange, CVEWork, User, now
 
 Tool = Literal['MDVM Device', 'MDVM Cloud', 'Rapid7', 'CyCognito']
 Result = Literal['Covered — Detected', 'Covered — Not detected', 'Not covered']
@@ -73,9 +73,7 @@ def work_summary(work, analyst):
 
 
 def can_edit(work):
-    actor = auth.actor_context.get()
-    return 'scan.manage' in actor['permissions'] or (
-        work is not None and work.owner_id == actor['id'] and 'scan.execute' in actor['permissions'])
+    return work is not None and work.owner_id == auth.actor_context.get()['id']
 
 
 def work_detail(db, identifier, work):
@@ -104,12 +102,9 @@ def work_detail(db, identifier, work):
 def save_work(identifier, body):
     actor = auth.actor_context.get()
     with auth.session_factory().begin() as db:
-        if not db.get(GlobalCVE, identifier):
-            raise HTTPException(404, 'CVE not found')
-        db.execute(insert(db, CVEWork).values(cve_id=identifier).on_conflict_do_nothing())
         row = db.get(CVEWork, identifier, with_for_update=True)
         if not can_edit(row):
-            raise HTTPException(403, 'Only the assigned analyst or a manager can update this CVE')
+            raise HTTPException(403, 'Only the current assignee can update this CVE')
         if body.version != row.version:
             raise HTTPException(409, 'This CVE changed. Reload the latest analyst updates before saving.')
         changes = {key: [row.checks.get(key), value] for key, value in body.checks.items()
